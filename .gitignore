@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+
+# created while running, contains personal data: never commit
+*.log
+*.db
+*.pcap
+*.pcapng
+*-cache.json
+anzeige.json
+decks-merker.json
+library-an.txt
+library-pause.txt
+monitore-getauscht.txt
+browser-profiles/
+zuordnung-backup/

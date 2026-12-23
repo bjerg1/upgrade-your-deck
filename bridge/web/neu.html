@@ -1,0 +1,521 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deck display</title><style>:root{--bg:#07080a;--panel:#14161a;--panel2:#1d2026;--line:#2b2f36;--text:#f5f6f8;--mute:#9aa1ad;--ph:#565c67;--low:#1f8fff;--acc:#1a6fd0;--accT:#fff;--sel:#153a63;--on:#ffb547;--ok:#3ddc97;--red:#ff3b3b;
+ --num:"Bahnschrift","DIN Alternate","Roboto Condensed",sans-serif;--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0}html{scrollbar-gutter:stable}
+body{background:#1d2025;color:var(--text);font-family:var(--ui);min-height:100vh;padding:20px 16px}
+nav{display:flex;flex-wrap:wrap;gap:12px 20px;max-width:1280px;margin:0 auto 16px;align-items:center}
+fieldset{border:0;padding:0;display:flex;background:#111317;border-radius:8px;overflow:hidden}
+legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+nav label{position:relative}nav input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+nav span{display:block;padding:9px 13px;font-size:14px;color:var(--mute)}
+nav input:checked+span{background:#2f3540;color:var(--text)}nav input:focus-visible+span{outline:2px solid var(--low);outline-offset:-2px}
+#hint{max-width:1280px;margin:12px auto 0;font-size:14px;color:var(--mute)}
+#stage{max-width:1280px;margin:0 auto;position:relative;overflow:hidden;background:var(--bg);border-radius:4px;outline:0}
+#screen{color:var(--text);position:absolute;left:0;top:0;transform-origin:0 0;background:var(--bg);display:grid;overflow:hidden}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+canvas{display:block;width:100%;height:100%}
+.deck{display:grid;min-width:0;min-height:0;position:relative}
+.solo{width:1024px;height:600px}
+.solo.nophase .deck{grid-template:84px 1fr 98px 74px/1fr}
+.solo .deck{grid-template:84px 66px 1fr 98px 74px/1fr;height:600px;width:1024px}
+.head{display:grid;grid-template-columns:62px 84px 1fr auto;align-items:center;background:var(--panel);min-width:0}
+.no{height:100%;display:grid;place-items:center;font-size:54px;background:var(--panel2);color:var(--text);position:relative}.no span{position:relative;grid-area:1/1}
+.flow{position:absolute;inset:0;width:calc(100% + 1.5px);display:none}.cover{position:relative}.no.has .flow{display:block}.no.has{color:#fff;text-shadow:0 0 12px rgb(0 0 0/.55)}.no.has.hell{color:#0b0d10;text-shadow:0 0 12px rgb(255 255 255/.6)}
+.cover{height:100%;aspect-ratio:1;background:var(--panel2) center/cover;display:grid;place-items:center;color:var(--ph)}.cover.has svg{display:none}
+.open{cursor:pointer}.open:hover{background:var(--panel2)}.open:focus-visible{outline:2px solid var(--low);outline-offset:-2px}
+.name{padding:0 20px;min-width:0}.name b,.name i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-style:normal}
+.name b{font-size:27px;font-weight:600;line-height:1.25}.name i{font-size:18px;color:var(--mute)}
+.meta{display:flex;gap:22px;align-items:center;padding-right:22px;font-size:24px}
+.key{display:inline-block;border:2px solid currentColor;border-radius:99px;padding:3px 13px 2px;font-size:22px;line-height:1.2;text-align:center}
+.key.fit{color:var(--ok)}
+.vals{display:grid;grid-template:21px 1fr/250px 1fr 180px 250px;padding:1px 22px 4px;gap:0 16px}
+.cell{display:grid;grid-row:1/3;grid-template-rows:subgrid;align-items:start}.vals .loopbox{grid-row:2;align-self:start;margin-top:6px}.vals .mid{font-size:44px;line-height:1;margin-top:1px}.vals .mid small{font-size:24px}
+.vals>div{min-width:0}.lab{display:block;font:400 15px/20px var(--ui);color:var(--mute);white-space:nowrap}
+.time{font-size:78px;line-height:.92;white-space:nowrap;color:var(--digit)}.time small{font-size:42px;color:var(--mute)}
+.warn .time,.warn .time small{color:var(--red)}
+/* letzte 30 Sekunden: Zeit und Rahmen blinken, in den letzten 10 doppelt so schnell */
+.solo .deck::after,.duo .bar::after,.quad .info::after{content:"";position:absolute;inset:0;border:5px solid var(--red);opacity:0;pointer-events:none}.duo .bar{position:relative}
+.warn .time,.warn.solo::after,.solo .warn::after,.duo .warn .bar::after,.quad .warn .info::after,.fd.warn .r{animation:blink 1s steps(1) infinite}.last .time,.solo .last::after,.duo .last .bar::after,.quad .last .info::after,.fd.last .r{animation-duration:.5s}
+@keyframes blink{0%{opacity:1}50%{opacity:.18}}
+.mid{font-size:36px;line-height:1;white-space:nowrap;color:var(--digit)}.mid small{font-size:20px;color:var(--mute)}
+.range[hidden]{display:none}.range{display:inline-block;border-radius:4px;padding:0 6px 1px;margin-left:8px;font:700 13px/15px var(--ui);vertical-align:1px;color:#07080a;background:#c9ced6}.range.r10{background:#4aa3ff}.range.r16{background:var(--on)}.range.rW{background:var(--red);color:#fff}
+.time{cursor:pointer}
+.loopbox{justify-self:center;align-self:center}
+.loop{display:inline-flex;align-items:center;gap:10px;border-radius:8px;padding:7px 15px 5px;font-size:32px;line-height:1.1;background:var(--on);color:#1a1200;white-space:nowrap}.loop[hidden]{display:none}
+.bpm{text-align:right;font-size:78px;line-height:.92;white-space:nowrap;color:var(--digit)}.bpm small{font-size:46px}
+.tag{display:inline-block;font:700 12px/15px var(--ui);background:var(--on);color:#1a1200;border-radius:3px;padding:0 6px 1px;margin-right:8px;vertical-align:1px}.tag[hidden]{display:none}
+.over{padding:0 22px 6px;min-height:0}.wave{min-height:0;position:relative;overflow:hidden}
+.msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
+.msg>div{background:var(--bg);box-shadow:0 0 22px 16px var(--bg);padding:8px 34px 12px;max-width:940px;margin:0 auto}.msg:empty{display:none}.msg b,.msg span{display:block}.msg b{font-size:44px;font-weight:700;color:var(--red);line-height:1.2}.msg span{font-size:22px}
+.ph,.ph small{color:var(--ph)!important}
+/* beide Decks auf einem Bildschirm, Waveforms liegen aneinander */
+.duo{grid-template-rows:328px 64px 328px;width:1280px;height:720px}
+.duo.nophase{grid-template-rows:360px 360px}.duo.nophase .low{border-top:2px solid var(--line)}
+.duo .deck{grid-template:50px 88px 1fr/1fr}.duo .over{grid-row:1;padding:4px 16px 2px}.duo .bar{grid-row:2}.duo .wave{grid-row:3}
+.duo .deck.low{grid-template:1fr 88px 50px/1fr}.duo .low .wave{grid-row:1}.duo .low .bar{grid-row:2}.duo .low .over{grid-row:3;padding:4px 16px 2px}
+.bar{display:grid;grid-template:1fr 19px 52px 1fr/60px 88px 1fr auto auto 130px 200px 168px;align-items:center;background:var(--panel)}.bar>*{grid-row:1/-1}.bar>.cell{grid-row:2/4}
+.bar .name b{font-size:24px}.bar .name i{font-size:16px}.bar .time{font-size:52px}.bar .time small{font-size:28px}.bar .bpm{font-size:52px;padding-right:16px}.bar .bpm small{font-size:32px}
+.bar .mid{font-size:26px}.bar .loop{font-size:24px;margin-right:20px}.bar .lab{font-size:13px;line-height:19px}.bar .range,.bar .tag{font-size:11px;line-height:13px;padding:0 5px 1px}.bar .range{margin-left:6px}.bar .tag{margin-right:6px}.bar .key{margin-right:24px}
+/* Library */
+.lib{position:absolute;inset:0;background:var(--bg);display:grid;grid-template:64px 1fr 60px/1fr 324px;z-index:2}
+.duo .lib{inset:138px 0;grid-template:50px 1fr/1fr 380px}.quad .lib{inset:0 0 0 380px;grid-template:50px 1fr/1fr 290px}
+.duo .lib,.quad .lib{--sep:2px solid color-mix(in srgb,var(--line) 50%,var(--ph));background:var(--panel)}.duo .lib{border-top:var(--sep);border-bottom:var(--sep)}.quad .lib{border-left:var(--sep)}.libopen .act .no{background:var(--acc);color:var(--accT)!important;text-shadow:none!important}.libopen .act .no .flow{display:none}
+.duo .rows,.quad .rows{background:var(--bg)}
+.lh{cursor:pointer;grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 22px;background:var(--panel);color:var(--text);font-size:26px;font-weight:600;min-width:0;border-bottom:1px solid var(--line)}.lh svg{color:var(--mute)}
+.lh i{font-style:normal;font-weight:400;color:var(--mute);white-space:nowrap}.lh svg{flex:none}.lh b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lh .num{margin-left:auto;font-size:22px;font-weight:400;color:var(--mute)}
+.rows{position:relative;overflow:hidden;min-width:0}
+.row{display:grid;grid-template-columns:46px 1fr 112px 66px 66px;gap:0 14px;align-items:center;height:59px;padding:0 14px 0 10px;border-left:6px solid transparent;cursor:pointer;min-width:0}
+.row+.row{border-top:1px solid var(--panel)}.row img,.row .nocov{width:46px;height:46px;object-fit:cover;background:var(--panel2);display:block}
+.row .t{min-width:0}.row b,.row i{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.row b{font-size:20px;font-weight:500;line-height:1.25}.row i{font-style:normal;font-size:15px;color:var(--mute)}
+.row canvas{height:32px;width:112px}.row .b{font-size:22px;text-align:right}.row .k{font-size:22px;text-align:center;color:var(--mute)}.row .k.fit{color:var(--ok)}
+.row.sel{background:var(--sel);border-left-color:var(--acc)}.row.sel i,.row.sel .k:not(.fit){color:color-mix(in srgb,var(--text) 78%,var(--sel))}
+.quad .row{grid-template-columns:46px 1fr 84px 60px 48px;gap:0 12px}.quad .row canvas{width:84px}.quad .row.dir{grid-template-columns:46px 1fr auto}
+.row.dir{grid-template-columns:46px 1fr auto}.row.dir b{font-size:25px}.row.dir .b{color:var(--mute)}.row .ic{display:grid;place-items:center}
+.row .dk{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:4px;background:var(--text);color:var(--bg);font:400 17px var(--num);margin-right:8px;vertical-align:1px}
+.rows.sc{padding-right:14px}.sb{position:absolute;right:0;top:0;bottom:0;width:14px;background:var(--panel2)}.sb u{position:absolute;left:3px;right:3px;border-radius:4px;background:var(--mute);box-shadow:0 0 0 3px var(--panel2)}
+.side{background:var(--panel);padding:20px;min-width:0;overflow:hidden;display:flex;flex-direction:column}
+.side .big{width:150px;height:150px;object-fit:cover;background:var(--panel2);display:block}.side h3{font-size:22px;line-height:1.22;font-weight:600;margin-top:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.side p{color:var(--mute);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.side .sw{height:46px;margin-top:12px;flex:none}
+.side .f{display:flex;gap:18px;align-items:center;margin-top:12px;font-size:28px}.side .fitline{font-size:16px;color:var(--mute);margin-top:10px}.side .fitline+.fitline{margin-top:2px}.side .fitline.fit{color:var(--ok)}
+.duo .side{display:grid;grid-template-columns:132px 1fr;grid-auto-rows:min-content;gap:0 18px;padding:18px}.duo .side .big{width:132px;height:132px;grid-row:1/5}.duo .side h3{margin:0;font-size:20px}.duo .side .sw,.duo .side .fitline{grid-column:1/-1}.duo .side .f{font-size:24px;gap:14px}.duo .side .sw{margin-top:16px}
+.foot{grid-column:1/-1;display:grid}
+.fd{--nw:48px;display:grid;grid-template-columns:var(--nw) 1fr auto auto;gap:0 14px;align-items:center;background:var(--panel2);position:relative;min-width:0;padding-right:16px}
+.fd .n{height:100%;display:grid;place-items:center;background:var(--text);color:var(--bg);font-size:32px}.fd b{font-family:var(--ui);font-weight:500;font-size:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.fd .r{font-size:30px}.fd .p{font-size:22px;opacity:.75}
+.fd u{position:absolute;left:var(--nw);bottom:0;height:4px;background:var(--ph)}.fd.warn .r{color:var(--red)}.fd.warn u{background:var(--red)}
+.fd.act{background:var(--acc);color:var(--accT)}.fd.act .n{background:var(--accT);color:var(--acc)}.fd.act b{font-weight:700;font-size:19px}.fd.act u{background:var(--accT)}.fd.act.warn .r{color:var(--accT)}
+/* vier Decks: links die Werte, rechts liegen alle Waveforms genau untereinander */
+.quad{width:1280px;height:720px;grid-template-rows:repeat(4,180px)}
+.quad .deck{grid-template:1fr/380px 1fr;border-top:3px solid var(--line)}.quad .deck:first-child{border-top:0}
+.info{position:relative;display:grid;grid-template-rows:50px 1fr 36px 30px;background:var(--panel);min-width:0}.nophase .info{grid-template-rows:54px 1fr 44px}.nophase .pm{display:none}
+.q1{display:grid;grid-template-columns:44px 50px 1fr;align-items:center;min-width:0}.q1 .no{font-size:34px}.q1 .cover svg{width:24px;height:24px}.q1 .name{padding:0 12px}.q1 .name b{font-size:18px}.q1 .name i{font-size:14px}
+.q2{display:flex;justify-content:space-between;align-items:center;padding:0 14px}.quad .time,.quad .bpm{font-size:48px;line-height:1}.quad .time small,.quad .bpm small{font-size:28px}.quad .lab{display:none}
+.q3{display:flex;align-items:center;gap:12px;padding:0 14px}.quad .key{font-size:18px;padding:1px 11px 0;border-width:2px}.quad .mid{font-size:22px}.quad .mid small{font-size:15px}.quad .range{font-size:13px;padding:0 6px 1px;margin:0}.quad .loop{font-size:18px;padding:3px 10px 1px;gap:6px;margin-left:auto}.quad .loop svg{width:18px;height:15px}
+.q3 .tag{margin-left:auto;display:block}.q3 .tag[hidden]{display:none}.q3 .loop:not([hidden])+.tag{margin-left:0}
+.pm{padding:0 14px 6px;min-width:0;min-height:0}.qr{display:grid;grid-template-rows:1fr 40px;min-width:0;min-height:0}.quad .over{padding:3px 12px 4px}.quad .msg b{font-size:34px}.quad .msg span{font-size:18px}.quad .msg>div{padding:2px 26px 6px}
+/* Einstellungen: groß genug für die kleinen Monitore, am Regler oder mit der Maus bedienbar */
+.set{position:absolute;right:0;top:0;bottom:0;width:680px;z-index:5;background:var(--panel);display:grid;grid-template-rows:62px 1fr}.duo:not(.dual) .set,.quad .set{width:800px}
+.set .sh{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border-bottom:1px solid var(--line);color:var(--text);font-size:28px;font-weight:600;padding:0 10px 0 24px}.set button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.sh button{width:50px;height:50px;display:grid;place-items:center}.srs{padding:6px 0;overflow:hidden;display:grid;align-content:space-evenly}
+.sr{padding:4px 24px;display:grid;grid-template-columns:184px 1fr;align-items:center;gap:0 16px}.sr.on{background:var(--sel)}.sr>b{font-size:20px;white-space:nowrap;font-weight:600;line-height:1.15}
+.sg{display:flex;gap:8px}.set .sg button{flex:1 1 0;font-size:20px;line-height:1.2;padding:9px 6px 11px;border-radius:8px;background:var(--panel2);color:var(--text);white-space:nowrap}.set .sg button.cur{background:var(--acc);color:var(--accT);font-weight:600}
+.sr.th{grid-template-columns:1fr;gap:5px}.set .th .sg button{padding:8px 4px 8px;font-size:18px}.dots{display:flex;height:22px;border-radius:4px;overflow:hidden;margin:0 4px 6px}.dots i{flex:1}
+.pv{grid-column:2;height:32px;margin-top:7px}
+.set button:focus-visible,nav button:focus-visible{outline:2px solid var(--on);outline-offset:1px}
+nav button{font:14px var(--ui);color:#f5f6f8;background:#1a6fd0;border:0;border-radius:8px;padding:9px 16px 10px;cursor:pointer}
+nav .sw2 span{display:flex;align-items:center;gap:7px}nav .sw2 .dots{width:26px;height:14px;margin:0;border:0}
+/* zwei Monitore mit je zwei Decks (1/3 und 2/4), 1024 x 600 */
+.dual{grid-template-rows:278px 44px 278px;width:1024px;height:600px}.dual.nophase{grid-template-rows:300px 300px}
+.dual .deck{grid-template:42px 76px 1fr/1fr}.dual .deck.low{grid-template:1fr 76px 42px/1fr}.dual .act .no{box-shadow:inset 7px 0 var(--acc)}.dual .act .no::after{content:"";position:absolute;inset:0 auto 0 0;width:7px;background:var(--acc)}
+.dual .bar{grid-template-columns:52px 76px 1fr auto auto 108px 160px 132px}.dual .no{font-size:44px}.dual .bar .name{padding:0 14px}.dual .bar .name b{font-size:21px}.dual .bar .name i{font-size:15px}.dual .bar .time,.dual .bar .bpm{font-size:44px}.dual .bar .time small,.dual .bar .bpm small{font-size:25px}.dual .bar .bpm{padding-right:14px}.dual .bar .mid{font-size:23px}.dual .bar .key{font-size:20px;margin-right:16px;padding:2px 11px 1px}.dual .bar .loop{font-size:20px;padding:5px 11px 3px;margin-right:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;background:var(--panel)}.two>div{display:grid;grid-template-columns:88px 1fr;align-items:center;padding:0 16px;min-width:0;color:var(--text)}.two>div+div{border-left:2px solid var(--line)}.two>div>div{height:32px;min-width:0}.two b{font-size:16px;font-weight:600}.two .m b{color:var(--mast,var(--on))}
+.dual .msg b{font-size:36px}.dual .msg>div{padding:2px 30px 8px}
+.dual .lib{inset:0;border:0;background:var(--bg);grid-template:64px 1fr 60px/1fr 324px}.dual .foot{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px;background:var(--bg)}
+.dual .side{display:flex;padding:20px}.dual .side .big{width:150px;height:150px}.dual .side h3{font-size:22px;margin-top:14px}.dual .side .f{font-size:28px;gap:18px}.dual .side .sw{margin-top:12px}
+.msg>.grey b{color:var(--mute);font-size:30px}.msg.tief{align-content:end;padding-bottom:26px}.msg.tief b{font-size:24px}.msg.tief span{display:none}.msg.tief>div{padding:0 18px 2px;box-shadow:0 0 10px 6px var(--bg)}
+.lh.bad{background:var(--red);color:#fff}.lh.info{background:var(--panel2);color:var(--text)}.note{padding:26px 24px;font-size:22px;color:var(--mute)}
+.pk{margin-top:12px;min-width:0}.pk b,.pk i{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-style:normal}.pk b{font-size:16px;font-weight:500}.pk i{font-size:13px;color:var(--mute)}.duo:not(.dual) .side .pk{grid-column:1/-1;margin-top:6px}.duo:not(.dual) .side h3:first-child,.duo:not(.dual) .side h3:first-child+p{grid-column:1/-1}
+/* auf den Monitoren: nur die Anzeige */
+body.live{padding:0;background:#000;overflow:hidden;height:100vh;display:grid;place-items:center}html:has(body.live){scrollbar-gutter:auto}body.live #stage{max-width:none;border-radius:0;margin:0}
+</style></head><body><div id="stage" tabindex="0"><div id="screen"></div></div><script>/* SPDX-License-Identifier: GPL-3.0-or-later */
+// ============================================================================
+// Shared core of the deck display: themes, settings, layout, drawing, library.
+// Data comes from demo.js (offline demo) or live.js (server.py over SSE).
+// ============================================================================
+const CPS = 150, WARN = 30;
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const bytes = s => Uint8Array.from(atob(s || ''), c => c.charCodeAt(0)), clamp = (a, b, x) => Math.max(a, Math.min(b, x));
+const mmss = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+// normalise keys to Camelot: "Gbm" becomes "11A"
+const CAM = {}; 'Abm G#m,Ebm D#m,Bbm A#m,Fm,Cm,Gm,Dm,Am,Em,Bm Cbm,Gbm F#m,Dbm C#m'.split(',').forEach((x, i) => x.split(' ').forEach(k => { CAM[k] = i + 1 + 'A'; })); 'B Cb,Gb F#,Db C#,Ab G#,Eb D#,Bb A#,F,C,G,D,A,E'.split(',').forEach((x, i) => x.split(' ').forEach(k => { CAM[k] = i + 1 + 'B'; }));
+const cam = k => CAM[k] || k || '';
+// gleich, Nachbar oder Dur/Moll-Partner passt
+const fits = (a, b) => { const p = k => { const m = /^(\d+)([AB])$/.exec(k || ''); return m && [+m[1], m[2]]; }, x = p(a), y = p(b); if (!x || !y) return false; const d = Math.abs(x[0] - y[0]); return x[1] === y[1] ? d === 0 || d === 1 || d === 11 : d === 0; };
+const frac = (b, p) => { let lo = 0, hi = b.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m] <= p) lo = m; else hi = m - 1; } const k = Math.max(0, Math.min(lo, b.length - 2)); return k + (p - b[k]) / (b[k + 1] - b[k]); };
+
+// ---------- Themes: one line = one complete set. w = waveform (low, mid, overlap, high), lane = phase lane of the own deck ----------
+const TH = {
+  nacht: { n: 'Night', bg: '#07080a', panel: '#14161a', panel2: '#23272e', line: '#2f343c', text: '#f5f6f8', mute: '#9aa1ad', ph: '#626975', acc: '#1a6fd0', accT: '#ffffff', sel: '#153a63', on: '#ffb547', ok: '#3ddc97', red: '#ff3b3b', lane: '#4aa3ff', w: ['#1f8fff', '#ff8b3d', '#c96a3c', '#fbf7ef'] },
+  eis: { n: 'Ice', bg: '#040a0f', panel: '#0c1a24', panel2: '#162a37', line: '#234052', text: '#eefaff', mute: '#8fb0c0', ph: '#54717f', acc: '#4fd2f7', accT: '#04222d', sel: '#0f4156', on: '#ffd166', ok: '#4fe3a1', red: '#ff4b55', lane: '#4fd2f7', w: ['#1767e0', '#41d3ff', '#1e9be0', '#ffffff'] },
+  glut: { n: 'Ember', bg: '#0c0705', panel: '#1d120d', panel2: '#2f1e16', line: '#463026', text: '#fff3ea', mute: '#bea193', ph: '#7a6054', acc: '#ff8a2b', accT: '#2a1200', sel: '#5a2c0c', on: '#ffdb5c', ok: '#5fdc8c', red: '#ff3d3d', lane: '#ff9d4d', w: ['#e8431c', '#ffb02e', '#f07a1c', '#fff4d6'] },
+  neon: { n: 'Neon', bg: '#08050f', panel: '#171026', panel2: '#271b3f', line: '#3b2b5c', text: '#f8f3ff', mute: '#ad9fc9', ph: '#6b5d88', acc: '#8b45f5', accT: '#ffffff', sel: '#3d2170', on: '#ffe14d', ok: '#39e6a0', red: '#ff3f5f', lane: '#b98aff', w: ['#6f3cff', '#ff3fa4', '#b93ad6', '#fdf2ff'] },
+  wald: { n: 'Forest', bg: '#050a07', panel: '#101b14', panel2: '#1d2d22', line: '#2e4435', text: '#f1f8ee', mute: '#9db5a2', ph: '#5f7665', acc: '#b7dd4a', accT: '#1a2600', sel: '#34491a', on: '#ffb547', ok: '#3ddc97', red: '#ff4a3d', lane: '#c6e860', w: ['#0f9d63', '#c9e250', '#64b64f', '#fbffe9'] },
+  mono: { n: 'Mono', bg: '#060606', panel: '#161616', panel2: '#282828', line: '#383838', text: '#f7f7f7', mute: '#a6a6a6', ph: '#686868', acc: '#e9e9e9', accT: '#111111', sel: '#3a3a3a', on: '#ffb547', ok: '#3ddc97', red: '#ff3b3b', lane: '#f0f0f0', w: ['#6f757d', '#b4b9c0', '#8f959d', '#ffffff'] },
+  tag: { n: 'Day', bg: '#eef0f3', panel: '#ffffff', panel2: '#dde1e7', line: '#c3c9d2', text: '#12151a', mute: '#555d69', ph: '#98a1ae', acc: '#0b5cc0', accT: '#ffffff', sel: '#cbe0fb', on: '#ffb31a', mast: '#a85f00', ok: '#078551', red: '#d91c1c', lane: '#0b5cc0', w: ['#0a6fe0', '#f2801f', '#b4541c', '#fff3dc'] } };
+// ---------- Einstellungen ----------
+const LOOK = { 1: { phase: 'punkt', ms: 'aus' }, 2: { phase: 'spur', ms: 'an' } };
+const S = { look: 2, theme: 'nacht', farbe: 'dezent', wave: 'theme', phase: 'spur', phase2: 'an', ms: 'an' };
+// order and values are part of the settings UI; the internal keys are stored in localStorage and sent to POST /ui
+const SETS = [
+  ['look', 'Design', [[1, 'Classic'], [2, 'Modern']]], ['theme', 'Theme', Object.entries(TH).map(([k, t]) => [k, t.n])], ['farbe', 'Deck color', [['dezent', 'Subtle'], ['kraeftig', 'Bold']]], ['wave', 'Waveform', [['theme', 'Match theme'], ['std', 'Blue-orange'], ['rgb', 'RGB']]],
+  ['phase', 'Phase meter', [['spur', 'Lanes'], ['punkt', 'Dot'], ['block', 'Blocks'], ['aus', 'Off']]], ['phase2', 'Phase meter (split)', [['an', 'On'], ['aus', 'Off']]], ['ms', 'Milliseconds', [['an', 'On'], ['aus', 'Off']]],
+  ['view', 'Layout', [['solo', '1 Deck'], ['dual', '1/3 + 2/4'], ['duo', 'Split 2'], ['quad', 'Split 4']]]];
+let T, C;
+// deck color "Bold": surfaces, lines and digits take the main color of the theme
+const mix = (a, b, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * f + parseInt(b.substr(i, 2), 16) * (1 - f)).toString(16).padStart(2, '0')).join('');
+function strong(t) { const h = t.lane, day = t.bg > '#888888', m = f => mix(h, t.bg, f); return { ...t, bg: m(day ? .1 : .07), panel: m(day ? .26 : .27), panel2: m(.38), line: m(.42), ph: m(.6), mute: mix(t.text, h, day ? .55 : .5), digit: mix(h, t.text, day ? .75 : .72), sel: m(day ? .42 : .48) }; }
+function paint() {      // Farben setzen
+  T = TH[S.theme] || TH.nacht; if (S.farbe === 'kraeftig') T = strong(T); const w = (S.wave === 'std' ? TH.nacht : T).w; C = { low: w[0], mid: w[1], mix: w[2], high: w[3], rgb: S.wave === 'rgb', id: w.join('') + (S.wave === 'rgb') };
+  const st = $('#screen').style; for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'mute', 'ph', 'acc', 'accT', 'sel', 'on', 'ok', 'red']) st.setProperty('--' + k, T[k]); st.setProperty('--mast', T.mast || T.on); st.setProperty('--digit', T.digit || T.text); $('#stage').style.background = T.bg;
+}
+
+// ---------- Zustand ----------
+// Deck: v = sichtbarer Track, title/artist = was im Kopf steht, msg = Meldung {text, sub, grey} oder null
+const NT = { id: 0, title: '', artist: '', key: '', cover: '', W: null, n: 0, dur: 0, beat: [], beats: [], bar: [], bpm: 0, cues: [], ovl: null };
+const D = [0, 1, 2, 3].map(i => ({ i, v: NT, title: '', artist: '', pos: 0, dur: 0, bpm: 0, pct: 0, range: null, loop: null, playing: false, msg: null }));
+let view = 'solo', act = 0, acts = [0], MASTER = 1, zoom = 4, elapsed = false, lib = false, setOpen = false, si = 0;
+let SRC = {};      // Datenquelle: decks(), put(k, v), openSet(an), library(), row(i), title(i), back()
+const ZOOMS = [.5, 1, 2, 4, 8, 16, 32], zoomStep = n => { zoom = ZOOMS[clamp(0, ZOOMS.length - 1, ZOOMS.indexOf(zoom) + n)]; };
+const nophase = () => S.phase === 'aus' || (view !== 'solo' && S.phase2 === 'aus');
+const partner = () => act === MASTER ? (SRC.partner ? SRC.partner() : act % 2 ? act - 1 : act + 1) : MASTER;      // deck to compare the phase with
+const other = () => acts.length > 1 ? MASTER : partner();      // deck to compare with in the library; in split view that is the master
+// Track from local analysis waveform data (same format for Demo and Live)
+const HOT = ['#3ddc97', '#ff5fa2', '#b58cff', '#ffe14d', '#4aa3ff', '#ff8b3d', '#4fd2f7', '#c9e250'];
+function makeTrack(j) {
+  let W = bytes(j.pwv7);
+  if (!W.length && j.pwv5) {      // older analysis without 3-band data: derive it from the color waveform
+    const p = bytes(j.pwv5), n = p.length / 2; W = new Uint8Array(n * 3);
+    for (let i = 0; i < n; i++) { const v = p[2 * i] << 8 | p[2 * i + 1], h = (v >> 2 & 31) * 4, r = v >> 13 & 7, g = v >> 10 & 7, b = v >> 7 & 7, m = Math.max(r, g, b, 1); W[i * 3] = h * r / m; W[i * 3 + 1] = h * g / m * .8; W[i * 3 + 2] = h * b / m * .5; }
+  }
+  const n = W.length / 3, beat = (j.beat_ms || []).map(x => x / 1000), beats = j.beats || [], bpms = [].concat(j.bpm100 || []); let b = 0;
+  const cues = (j.cues || []).map(c => ({ n: c.hot ? String.fromCharCode(64 + c.hot) : '', s: c.ms / 1000, e: c.loop_ms > c.ms ? c.loop_ms / 1000 : 0, c: c.hot ? (c.rgb && c.rgb.some(x => x > 24) ? `rgb(${c.rgb})` : HOT[(c.hot - 1) % 8]) : null })).sort((a, b) => a.s - b.s);
+  return { id: j.id, title: j.title || j.name || '', artist: j.artist || '', key: cam(j.key), cover: j.cover || '', W: n > 1 ? W : null, n, dur: n > 1 ? n / CPS : 0, beat: beat.length > 1 ? beat : [], beats, rgb: n > 1 ? colors(j.pwv5, W, n) : null, bar: beats.map(x => x === 1 ? ++b : b), bpm: (bpms[Math.floor(bpms.length / 2)] || 0) / 100, cues, ovl: n > 1 ? shrink(W, 1400) : null };
+}
+// RGB waveform: color per column from PWV5 (3 bits per channel), otherwise approximated from the three bands
+const bandRgb = (l, m, h) => { const k = Math.max(l, m, h, 1); l /= k; m /= k; h /= k; return vivid(1.21 * l - .15 * m - .04 * h - .16, -.22 * l + .78 * m + .06 * h + .08, -.17 * l + .52 * m + .69 * h + .19); };
+const vivid = (r, g, b) => { const k = Math.max(r, g, b, .01), f = x => Math.round(238 * Math.max(.08, x / k) ** 1.15); return [f(r), f(g), f(b)]; };
+function colors(p5, W, n) {
+  const p = bytes(p5), o = new Uint8Array(n * 3); for (let i = 0; i < n; i++) { const v = 2 * i + 1 < p.length ? p[2 * i] << 8 | p[2 * i + 1] : 0; o.set(v >> 7 ? vivid(v >> 13 & 7, v >> 10 & 7, v >> 7 & 7) : bandRgb(W[i * 3], W[i * 3 + 1], W[i * 3 + 2]), i * 3); } return o;
+}
+// color of one overview column: mean of its columns, loud ones count more
+const colAvg = (t, a, e) => { let r = 0, g = 0, b = 0, s = 1; for (let i = a; i < e; i++) { const k = Math.max(t.W[i * 3], t.W[i * 3 + 1]); r += t.rgb[i * 3] * k; g += t.rgb[i * 3 + 1] * k; b += t.rgb[i * 3 + 2] * k; s += k; } return vivid(r / s, g / s, b / s); };
+// overview from the detail waveform: mix of mean and peak per column, scaled to full height per track
+function shrink(W, N) {
+  const n = W.length / 3, o = new Float32Array(N * 3), tops = [];
+  for (let i = 0; i < N; i++) {
+    const a = Math.min(n - 1, Math.floor(i / N * n)), e = Math.max(a + 1, Math.floor((i + 1) / N * n));
+    for (let k = 0; k < 3; k++) { const c = []; let s = 0; for (let x = a; x < e; x++) { const v = W[x * 3 + k]; c.push(v); s += v; } c.sort((p, q) => p - q); o[i * 3 + k] = .55 * s / c.length + .45 * c[Math.floor((c.length - 1) * .92)]; }
+    tops.push(Math.max(o[i * 3], o[i * 3 + 1]));
+  }
+  tops.sort((p, q) => p - q); const f = 250 / Math.max(1, tops[Math.floor(N * .99)]); return Uint8Array.from(o, x => Math.min(255, x * f));
+}
+
+// ---------- Aufbau ----------
+const svg = (w, h, p, sw = 3) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const LOOPI = svg(26, 22, '<path d="M4 10V9a4 4 0 0 1 4-4h14M18 1l4 4-4 4M22 12v1a4 4 0 0 1-4 4H4M8 21l-4-4 4-4"/>');
+const FLOW = '<canvas class="flow"></canvas>';
+const parts = {
+  cover: `<div class="cover"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></div>`, name: `<div class="name"><b></b><i></i></div>`,
+  time: `<div class="cell"><span class="lab tl"></span><div class="time num"></div></div>`, tempo: `<div class="cell"><span class="lab">Tempo<span class="range"></span></span><div class="mid num tempo"></div></div>`,
+  loop: `<div class="loopbox"><div class="loop num" hidden></div></div>`, bpm: `<div class="cell bpm num"><span class="lab"><span class="tag">Master</span>BPM</span><span class="bv"></span></div>` };
+let EL = [];
+function build() {
+  const s = $('#screen'), np = nophase(), two = view === 'dual', show = SRC.decks(); s.className = [two ? 'duo dual' : view, np ? 'nophase' : '', lib ? 'libopen' : ''].join(' ');
+  const head = 'open" role="button" tabindex="0" aria-label="Open library"', wav = '<div class="wave"><canvas></canvas><div class="msg"></div></div>', ov = '<div class="over"><canvas></canvas></div>', no = i => `<div class="no num">${FLOW}<span>${i + 1}</span></div>`, cl = i => view === 'solo' || acts.includes(i) ? ' act' : '';
+  const syn = np ? '' : two ? `<div class="sync two">${show.map(i => `<div class="${i === MASTER ? 'm' : ''}"><b>${i === MASTER ? 'Master' : 'Deck'} ${i + 1}</b><div><canvas data-i="${i}"></canvas></div></div>`).join('')}</div>` : '<div class="sync"><canvas></canvas></div>';
+  const deck = {
+    solo: i => `<section class="deck${cl(i)}" data-i="${i}"><div class="head ${head}>${no(i)}${parts.cover}${parts.name}<div class="meta num"><span class="len"></span><span class="orig"></span><span class="key"></span></div></div>${syn}${wav}<div class="vals">${parts.time}${parts.loop}${parts.tempo}${parts.bpm}</div>${ov}</section>`,
+    duo: (i, low) => `<section class="deck${low ? ' low' : ''}${cl(i)}" data-i="${i}">${ov}<div class="bar ${head}>${no(i)}${parts.cover}${parts.name}${parts.loop}<span class="key num"></span>${parts.tempo}${parts.time}${parts.bpm}</div>${wav}</section>`,
+    quad: i => `<section class="deck${cl(i)}" data-i="${i}"><div class="info ${head}><div class="q1">${no(i)}${parts.cover}${parts.name}</div><div class="q2"><div class="time num"></div><div class="bpm num"><span class="bv"></span></div></div><div class="q3"><span class="key num"></span><span class="mid num tempo"></span><span class="range"></span><div class="loop num" hidden></div><span class="tag">Master</span></div><div class="pm"><canvas></canvas></div></div><div class="qr">${wav}${ov}</div></section>` }[two ? 'duo' : view];
+  s.innerHTML = (view === 'duo' || two ? deck(show[0]) + syn + deck(show[1], true) : show.map(i => deck(i)).join('')) + (lib ? '<div class="lib"></div>' : '') + (setOpen ? '<div class="set"></div>' : '');
+  EL = [...s.querySelectorAll('.deck')].map(el => { const r = { el, d: D[+el.dataset.i] }; for (const c of ['name b', 'name i', 'no', 'flow', 'cover', 'tl', 'len', 'orig', 'key', 'msg', 'tag', 'tempo', 'range', 'bv', 'loop', 'time']) r[c] = el.querySelector('.' + c); r.wave = el.querySelector('.wave canvas'); r.over = el.querySelector('.over canvas'); r.pm = el.querySelector('.pm canvas'); return r; });
+  fit(); if (lib) drawLib(); if (setOpen) drawSet(); render(performance.now()); if (SRC.built) SRC.built();
+}
+const put1 = (e, h, ph) => { if (!e) return; if (e._h !== h) { e._h = h; e.innerHTML = h; } if (e._p !== ph) { e._p = ph; e.classList.toggle('ph', !!ph); } };
+// deck number field: continues the left edge of the cover, blurring outwards until only its base color is left
+const EDGE = new Map();
+function flow(r, url) {
+  const no = r.no, cv = r.flow; no.classList.remove('has', 'hell'); if (!url) return;
+  if (!EDGE.has(url)) { EDGE.set(url, new Promise(ok => { const im = new Image(); im.onload = () => { try { ok(edge(im)); } catch { ok(null); } }; im.onerror = () => { EDGE.delete(url); ok(null); }; im.src = url; })); if (EDGE.size > 40) EDGE.delete(EDGE.keys().next().value); }
+  EDGE.get(url).then(e => { if (!e || r.cover._c !== url) return; cv.width = e.im.width; cv.height = e.im.height; cv.getContext('2d').putImageData(e.im, 0, 0); no.classList.add('has'); no.classList.toggle('hell', e.light); });
+}
+function edge(im) {
+  const H = 64, N = 48, s = Math.min(im.naturalWidth, im.naturalHeight), c = new OffscreenCanvas(H, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, H, H);
+  const p = g.getImageData(0, 0, 2, H).data, row = [], avg = [0, 0, 0]; for (let y = 0; y < H; y++) { row.push([0, 1, 2].map(k => (p[y * 8 + k] + p[y * 8 + 4 + k]) / 2)); row[y].forEach((v, k) => { avg[k] += v / H; }); }
+  const o = new ImageData(N, H); for (let x = 0; x < N; x++) { const far = 1 - x / (N - 1), R = Math.round(far * 22), m = far * .55; for (let y = 0; y < H; y++) { const v = [0, 0, 0]; let n = 0; for (let i = Math.max(0, y - R); i <= Math.min(H - 1, y + R); i++) { const w = R + 1 - Math.abs(i - y); n += w; for (let k = 0; k < 3; k++) v[k] += row[i][k] * w; } const q = (y * N + x) * 4; for (let k = 0; k < 3; k++) o.data[q + k] = v[k] / n * (1 - m) + avg[k] * m; o.data[q + 3] = 255; } }
+  return { im: o, light: avg[0] * .3 + avg[1] * .59 + avg[2] * .11 > 140 };
+}
+// texts of a deck; only writes what changed, so it can run every frame
+function texts(r) {
+  const d = r.d, v = d.v, has = d.dur > 0, left = Math.max(0, d.dur - d.pos);
+  put1(r['name b'], esc(d.title) || '– – –', !d.title); put1(r['name i'], esc(d.artist), false);
+  if (r.cover._c !== v.cover) { r.cover._c = v.cover; r.cover.classList.toggle('has', !!v.cover); r.cover.style.backgroundImage = v.cover ? `url("${v.cover}")` : ''; flow(r, v.cover); }
+  put1(r.tl, elapsed ? 'Elapsed' : 'Remain', false); put1(r.len, has ? mmss(d.dur) : '--:--', !has); put1(r.orig, v.bpm ? v.bpm.toFixed(1) : '---.-', !v.bpm); put1(r.key, v.key || '--', !v.key);
+  r.key.classList.toggle('fit', d.i !== MASTER && fits(v.key, D[MASTER].v.key)); r.tag.hidden = d.i !== MASTER;
+  put1(r.tempo, (d.pct < 0 ? '−' : '+') + Math.abs(d.pct).toFixed(2) + '<small> %</small>', false); const rg = d.range || ''; put1(r.range, rg === 'WIDE' ? rg : rg ? '±' + rg : '', false); const rc = 'range r' + (rg === 'WIDE' ? 'W' : rg); if (r._r !== rc) { r._r = rc; r.range.className = rc; } r.range.hidden = !rg;
+  const bp = d.bpm > 0 ? d.bpm.toFixed(1).split('.') : ['---', '-']; put1(r.bv, `${bp[0]}<small>.${bp[1]}</small>`, !(d.bpm > 0));
+  r.loop.hidden = !d.loop; if (d.loop) put1(r.loop, LOOPI + d.loop[2], false);
+  const sh = elapsed ? d.pos : left; put1(r.time, has ? `${mmss(sh)}<small>.${Math.floor(sh * 10 % 10)}</small>` : '--:--<small>.-</small>', !has);
+  const m = d.msg; put1(r.msg, m ? `<div class="${m.grey ? 'grey' : ''}"><b>${esc(m.text)}</b>${m.sub ? `<span>${esc(m.sub)}</span>` : ''}</div>` : '', false); r.msg.classList.toggle('tief', !!(m && v.W && d.playing));
+  const warn = has && left < WARN && d.playing; r.el.classList.toggle('warn', warn); r.el.classList.toggle('last', warn && left < 10);
+}
+function fit() {
+  const [w, h] = view === 'solo' || view === 'dual' ? [1024, 600] : [1280, 720], st = $('#stage'), live = document.body.classList.contains('live'), nav = $('nav');
+  if (!live) st.style.maxWidth = Math.max(560, Math.min(1280, (innerHeight - (nav ? nav.offsetHeight : 0) - 110) * w / h)) + 'px';
+  const k = live ? Math.min(innerWidth / w, innerHeight / h) : st.clientWidth / w; if (live) st.style.width = w * k + 'px'; st.style.height = h * k + 'px'; $('#screen').style.transform = `scale(${k})`; $('#screen').dataset.k = k;
+}
+
+// ---------- Zeichnen ----------
+const scaleK = () => Math.min(2, (+$('#screen').dataset.k || 1) * devicePixelRatio);
+function ctx(cv) { const k = scaleK(), w = cv.clientWidth, h = cv.clientHeight, W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } const g = cv.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h, k]; }
+// pre-render the waveform in tiles, only move them while playing. z = detail columns per pixel (may be below 1)
+const TILES = new Map(), TW = 1024;
+function tile(t, z, k, H, n) {
+  const id = [t.id, z, k.toFixed(3), H, n, C.id].join(); let c = TILES.get(id); if (c) return c;
+  c = new OffscreenCanvas(TW, H); const g = c.getContext('2d'), cy = H / 2, f = (H / 2 - ({ quad: 17, dual: 19 }[view] || 24) * k) / 127, P = { low: new Path2D, mid: new Path2D, mix: new Path2D, high: new Path2D }, rgb = C.rgb && t.rgb;
+  for (let X = 0; X < TW; X++) {
+    const c0 = Math.floor((n * TW + X) / k), a = Math.floor(c0 * z), e = Math.min(t.n, Math.max(a + 1, Math.floor((c0 + 1) * z))); if (a < 0 || a >= t.n) continue;
+    const lo = t.W[a * 3] * f, mi = t.W[a * 3 + 1] * f; let hi = 255; for (let i = a; i < e; i++) hi = Math.min(hi, t.W[i * 3 + 2]); hi *= f * .9;
+    const A = Math.max(lo, mi), B = Math.min(lo, mi); if (rgb) { const q = a * 3, h = Math.max(A, hi), R = t.rgb[q], G = t.rgb[q + 1], L = t.rgb[q + 2]; g.fillStyle = `rgb(${R},${G},${L})`; g.fillRect(X, cy - h, 1, 2 * h); if (hi > 0) { g.fillStyle = `rgba(255,255,255,.2)`; g.fillRect(X, cy - Math.min(h, hi) * .8, 1, Math.min(h, hi) * 1.6); } continue; }
+    (lo >= mi ? P.low : P.mid).rect(X, cy - A, 1, 2 * A); P.mix.rect(X, cy - B, 1, 2 * B); if (hi > 0) P.high.rect(X, cy - hi, 1, 2 * hi);
+  }
+  for (const n of ['low', 'mid', 'mix', 'high']) { g.fillStyle = C[n]; g.fill(P[n]); }
+  TILES.set(id, c); if (TILES.size > 60) TILES.delete(TILES.keys().next().value); return c;
+}
+// Whole pixels keep the waveform sharp. A common clock sets the step so that all decks advance in the same frame (scale follows tempo, so all run at the same speed);
+// per deck only the distance to that clock counts, and it only changes on a real deviation
+let FRAME = 0;
+function snap(d, o, speed) {
+  if (!(d.run ?? d.playing)) {      // just stopped: keep a remainder of about one pixel instead of visibly twitching back
+    d.oq = undefined; if (d.po !== undefined && o <= d.po && d.po - o < 1.8) return d.po; d.po = undefined; return Math.round(o);
+  }
+  const s = FRAME / 1000 * speed, r = o - s; if (d.oq === undefined || Math.abs(r - d.oq) > .7) d.oq = Math.round(r); return d.po = Math.round(s) + d.oq;
+}
+function wave(cv, d) {
+  const [g, w, h, k] = ctx(cv), cx = w / 2, cy = h / 2, t = d.v, one1 = S.look === 1, A = (a, c, f) => { g.globalAlpha = a; g.fillStyle = c; f(); g.globalAlpha = 1; };
+  if (!t.W) { g.fillStyle = T.line; g.fillRect(0, cy - 1, w, 2); }
+  if (!t.beat.length && !t.W) { for (let i = -48; i < 49; i++) { const one = i % 4 === 0, x = cx + i * 15.5, L = one ? 15 : 8; A(one ? .42 : 1, one ? T.red : T.line, () => { if (one1) g.fillRect(x - .5, 0, 1, h); else { g.fillRect(x - 1, 0, one ? 2 : 1, L); g.fillRect(x - 1, h - L, one ? 2 : 1, L); } }); } return; }
+  // scale follows tempo: two decks at the same speed have beats of the same width. While the pitch fader moves, the old image is stretched, then redrawn
+  const Z = zoom * (d.rate || 1), now = performance.now(); if (d.zw !== Z) { d.zw = Z; d.zt = now; } if (!d.zr || d.zb !== zoom || (d.zr !== Z && (now - d.zt > 200 || Math.abs(d.zr / Z - 1) > .06))) { d.zr = Z; d.zb = zoom; }
+  const zr = d.zr, sc = zr / Z, off = snap(d, d.pos * CPS / Z * k, CPS / zoom * k), c0 = Math.round(cx * k), x = s => (c0 + Math.round(s * CPS / Z * k) - off) / k, bp = t.bpm ? 60 / t.bpm * CPS / Z : 20;
+  if (d.loop) A(.2, T.on, () => g.fillRect(x(d.loop[0]), 0, x(d.loop[1]) - x(d.loop[0]), h));
+  const vis = [], sec = Z / CPS; for (let i = t.beat.length ? Math.max(0, Math.floor(frac(t.beat, d.pos - (cx + 60) * sec))) : 0; i < t.beat.length; i++) { const X = x(t.beat[i]); if (X > w + 4) break; if (X > -60) vis.push([X, i]); }
+  // bar starts in red. Classic: full lines, Modern: thin line behind the waveform and strong ticks at the edges
+  for (const [X, i] of vis) { const one = t.beats[i] === 1; if (one && bp > 2) A(one1 ? .75 : .36, T.red, () => g.fillRect(X - .5, 0, one1 ? 1.5 : 1, h)); else if (one1 && bp > 6) A(1, T.line, () => g.fillRect(X - .5, 0, 1, h)); }
+  if (t.W) { g.setTransform(sc, 0, 0, 1, c0 - off, 0); const H = cv.height, a = Math.floor((off - c0) / sc / TW), e = Math.floor((off - c0 + cv.width) / sc / TW); for (let n = a; n <= e; n++) if (n >= 0 && n * TW * zr / k < t.n) g.drawImage(tile(t, zr, k, H, n), n * TW, 0); g.setTransform(k, 0, 0, k, 0, 0); }
+  g.font = (view === 'quad' ? 13 : 15) + 'px Bahnschrift, sans-serif'; g.textAlign = 'left'; const each = bp < 2 ? 64 : bp < 5 ? 16 : bp < 10 ? 8 : one1 ? 1 : 4, big = view === 'quad' ? 11 : 15;
+  for (const [X, i] of vis) {
+    const one = t.beats[i] === 1; if (!one && bp < 6) continue; if (one && bp < 2 && (t.bar[i] - 1) % 4) continue; const L = one ? big : big / 2, W = one ? 2.5 : 1; if (!one1) { g.fillStyle = one ? T.red : T.mute; g.fillRect(X - W / 2, 0, W, L); g.fillRect(X - W / 2, h - L, W, L); }
+    if (one && (t.bar[i] - 1) % each === 0 && Math.abs(X - cx + 10) > 24) { g.fillStyle = T.mute; g.fillText(t.bar[i], X + 6, big - 1); }
+  }
+  if (d.loop) { g.fillStyle = T.on; for (const s of [0, 1]) g.fillRect(x(d.loop[s]) - 1.5, 0, 3, h); }
+  const q = view === 'quad' ? 18 : 24; for (const c of t.cues) { const X = x(c.s); if (X < -24 || X > w) continue; if (!c.n) { g.fillStyle = T.on; g.beginPath(); g.moveTo(X - 7, h); g.lineTo(X + 7, h); g.lineTo(X, h - 13); g.fill(); continue; } g.fillStyle = c.c; g.fillRect(X - 1, 0, 2, h); g.beginPath(); g.roundRect(X - 1, h - q, q - 2, q, [0, 4, 4, 0]); g.fill(); g.fillStyle = dark(c.c) ? '#fff' : '#07080a'; g.font = q * .75 + 'px Bahnschrift, sans-serif'; g.fillText(c.n, X + q / 6, h - q / 4); }
+  A(.6, T.bg, () => g.fillRect(cx - 3.5, 0, 7, h)); g.fillStyle = d.playing || !t.W ? T.text : T.red; g.fillRect(cx - 1.5, 0, 3, h);
+  for (const [y, s] of [[0, 1], [h, -1]]) { g.beginPath(); if (one1) g.arc(cx, y + s * 6, 6, 0, 7); else { g.moveTo(cx - 9, y); g.lineTo(cx + 9, y); g.lineTo(cx, y + s * 11); } g.fill(); }
+}
+const dark = c => { const m = /rgb\((\d+),\s*(\d+),\s*(\d+)/.exec(c); return m ? m[1] * .3 + m[2] * .59 + m[3] * .11 < 110 : false; };
+// overview: same color logic as the main waveform, standing on the baseline
+function graph(g, o, W, H, t) {
+  if (C.rgb) { const n = o.length / 3; for (let X = 0; X < W; X++) { const i = Math.min(n - 1, Math.floor(X / W * n)), q = i * 3, h = Math.max(o[q], o[q + 1]) / 255 * H, c = t && t.rgb ? colAvg(t, Math.floor(X / W * t.n), Math.max(Math.floor(X / W * t.n) + 1, Math.floor((X + 1) / W * t.n))) : bandRgb(o[q], o[q + 1], o[q + 2]), w = Math.min(h, o[q + 2] * .42 / 255 * H); g.fillStyle = `rgb(${c})`; g.fillRect(X, H - h, 1, h); g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(X, H - w, 1, w); } return; }
+  const n = o.length / 3, P = [new Path2D, new Path2D, new Path2D, new Path2D], at = (X, b) => { const f = (X + .5) / W * n - .5, a = Math.max(0, Math.floor(f)), c = Math.min(n - 1, a + 1), m = Math.max(0, f - a); return (o[a * 3 + b] * (1 - m) + o[c * 3 + b] * m) / 255 * H; };
+  for (let X = 0; X < W; X++) { const lo = at(X, 0), mi = at(X, 1), hi = at(X, 2) * .42, A = Math.max(lo, mi), B = Math.min(lo, mi), E = Math.min(hi, A); P[lo >= mi ? 0 : 1].rect(X, H - A, 1, A); P[2].rect(X, H - B, 1, B); P[3].rect(X, H - E, 1, E); }
+  [C.low, C.mid, C.mix, C.high].forEach((c, i) => { g.fillStyle = c; g.fill(P[i]); });
+}
+// Classic: mirrored bars around the center
+function bars(g, o, W, H, k, t) {
+  const n = o.length / 3, p = 3 * k, N = Math.floor(W / p); let m = 1; for (let s = 0; s < n; s++) m = Math.max(m, o[s * 3] * .5 + o[s * 3 + 1] * .32 + o[s * 3 + 2] * .25); const f = H / 2 / m;
+  for (let i = 0; i < N; i++) { let l = 0, mi = 0, hi = 0; for (let s = Math.floor(i / N * n); s < Math.max(Math.floor(i / N * n) + 1, Math.floor((i + 1) / N * n)); s++) { l = Math.max(l, o[s * 3]); mi = Math.max(mi, o[s * 3 + 1]); hi = Math.max(hi, o[s * 3 + 2]); }
+    const A = l * .5 * f, B = A + mi * .32 * f, E = B + hi * .25 * f; for (const [v, c] of C.rgb ? [[E, `rgb(${t.rgb ? colAvg(t, Math.floor(i / N * t.n), Math.floor((i + 1) / N * t.n)) : bandRgb(l, mi, hi)})`]] : [[E, C.high], [B, C.mid], [A, C.low]]) { const h = Math.min(H / 2, v); g.fillStyle = c; g.fillRect(i * p, H / 2 - h, 2 * k, 2 * h); } }
+}
+const OV = new Map(), ovImg = (t, W, H, k) => { const id = [t.id, W, H, C.id, S.look].join(); if (!OV.has(id)) { const c = new OffscreenCanvas(W, H); S.look === 1 ? bars(c.getContext('2d'), t.ovl, W, H, k, t) : graph(c.getContext('2d'), t.ovl, W, H, t); OV.set(id, c); if (OV.size > 16) OV.delete(OV.keys().next().value); } return OV.get(id); };
+function over(cv, d) {
+  const [g, w, h, k] = ctx(cv), t = d.v, mini = view === 'quad', by = h - (mini ? 2 : 14), dur = d.dur;
+  if (!(dur > 0)) { g.fillStyle = T.line; g.fillRect(0, by - 2, w, 2); return; }
+  const px = clamp(0, w, d.pos / dur * w), X = Math.round(px * k), warn = dur - d.pos < WARN && d.playing;
+  if (warn && performance.now() % 1000 < 500) { g.globalAlpha = .38; g.fillStyle = T.red; g.fillRect(px, 0, w - px, by); g.globalAlpha = 1; }
+  if (t.ovl) { const im = ovImg(t, cv.width, Math.max(1, Math.round((by - 2) * k)), k); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = .3; g.drawImage(im, 0, 0); g.globalAlpha = 1; if (X < cv.width) g.drawImage(im, X, 0, cv.width - X, im.height, X, 0, cv.width - X, im.height); g.setTransform(k, 0, 0, k, 0, 0); }
+  g.fillStyle = T.line; g.fillRect(0, by - 2, w, 2); g.fillStyle = warn ? T.red : T.text; g.fillRect(px, by - 2, w - px, 2);
+  g.font = '13px Bahnschrift, sans-serif'; g.textAlign = 'center'; for (let m = 1; !mini && m * 60 < dur - 8; m++) { const x = m * 60 / dur * w; g.fillStyle = T.ph; g.fillRect(x - .5, by, 1, 4); g.fillStyle = T.mute; g.fillText(m + ' min', x, h); }
+  if (d.loop) { g.fillStyle = T.on; g.fillRect(d.loop[0] / dur * w - 1, 0, Math.max(4, (d.loop[1] - d.loop[0]) / dur * w), by); }
+  for (const c of t.cues) { const X = c.s / dur * w; g.fillStyle = c.n ? T.bg : T.on; if (c.n) { g.fillRect(X - 2.5, 0, 5, by); g.fillStyle = c.c; g.fillRect(X - 1.5, 0, 3, by); } g.beginPath(); g.moveTo(X - 6, 0); g.lineTo(X + 6, 0); g.lineTo(X, 8); g.fill(); }
+  g.fillStyle = T.bg; g.fillRect(px - 3, 0, 6, by); g.fillStyle = T.text; g.fillRect(px - 1.5, 0, 3, by + (mini ? 2 : 4));
+}
+// phase meter in three styles. top/bot are the two decks; compared with the master, otherwise with the upper deck. mini = compact version
+const beatOf = d => frac(d.v.beat, d.pos), noBeat = d => d.v.beat.length < 2;
+function sync(cv, top, bot, mini) {
+  const [g, w, h] = ctx(cv), cy = h / 2, self = top === bot, ref = bot.i === MASTER ? bot : top, oth = ref === top ? bot : top, no = noBeat(ref) || noBeat(oth); let o = no ? 0 : (beatOf(oth) - beatOf(ref)) % 1; if (o > .5) o -= 1; if (o < -.5) o += 1;
+  const ms = o * 60000 / (ref.bpm || 120), run = !no && ref.playing && oth.playing, ok = !no && Math.abs(ms) < 12, col = d => noBeat(d) ? T.ph : d.i === MASTER ? T.mast || T.on : T.lane, lab = d => (d.i === MASTER ? 'Master ' : 'Deck ') + (d.i + 1), mark = no ? T.ph : ok ? T.ok : T.text;
+  const showMs = S.ms === 'an', cx = mini ? (showMs ? (w - 66) / 2 : w / 2) : w / 2, pill = (x, y, W, H, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, W, H, r); g.fill(); };
+  const text = (s, x, y, c, al, f) => { g.font = f || '600 16px "Segoe UI", sans-serif'; g.textAlign = al; g.fillStyle = c; g.fillText(s, x, y); }, nr = d => noBeat(d) ? 0 : d.v.beats[clamp(0, d.v.beats.length - 1, Math.floor(beatOf(d)))];
+  let edge = 0;
+  if (S.phase === 'spur' || S.phase === 'aus') {      // scrolling lanes: ticks above each other = in time
+    const R = mini ? cx : Math.min(330, w / 2 - 170), B = mini ? 46 : 74, y0 = mini ? 11 : 18, z = mini ? .55 : 1; edge = R;
+    for (const [d, y, dir] of [[top, cy - y0, 1], [bot, cy + y0, -1]]) {
+      const off = noBeat(d), f = off ? 0 : beatOf(d), bs = d.v.beats; pill(cx - R, y - 2 * z, 2 * R, 4 * z, 2, off ? T.line : col(d)); if (!mini) text(lab(d), cx - R - 16, y + 6, col(d), 'right'); if (off) continue;
+      for (let i = Math.max(0, Math.ceil(f - R / B)); i <= Math.min(bs.length - 1, f + R / B); i++) { const x = cx + (i - f) * B, one = bs[i] === 1, W = (one ? 5 : 3) * (mini ? .8 : 1), L = (one ? 18 : 13) * z, e = one && !mini ? 8 : 0; g.globalAlpha = clamp(0, 1, (R - Math.abs(x - cx)) / 40); pill(x - W / 2, dir > 0 ? y - e : y - L, W, L + e, 1.5, one ? T.red : T.text); }
+      g.globalAlpha = 1;
+    }
+    g.fillStyle = mini ? T.panel : T.bg; g.fillRect(cx - 3.5, 0, 7, h); pill(cx - 1.5, mini ? 0 : 3, 3, mini ? h : h - 6, 1.5, mark);
+  } else if (S.phase === 'punkt') {      // dot left = late, right = early
+    const R = mini ? cx - 8 : 150; edge = mini ? R : 400; pill(cx - R, cy - 2, 2 * R, 4, 2, T.line); g.fillStyle = T.line; for (const s of [-1, -.5, .5, 1]) g.fillRect(cx + s * R - 1, cy - 8, 2, 16); g.fillStyle = T.mute; g.fillRect(cx - 1, cy - (mini ? 11 : 15), 2, mini ? 22 : 30);
+    if (!mini) for (const [d, x, right] of [[top, cx - 324], [bot, cx + 200, true]]) { const n = nr(d); text(lab(d), right ? x + 136 : x - 14, cy + 6, col(d), right ? 'left' : 'right'); for (let i = 1; i < 5; i++) pill(x + (i - 1) * 31, cy - 8, 26, 16, 4, i === n ? (i === 1 ? T.red : T.text) : T.line); }
+    if (!no) { g.fillStyle = ok ? T.ok : T.on; g.beginPath(); g.arc(cx + clamp(-.5, .5, o) * 2 * R, cy, mini ? 8 : 10, 0, 7); g.fill(); }
+  } else {      // blocks: four beats per deck, the other deck shifts against the master
+    const W = mini ? (cx - 16) / 2 - 4 : 96, H = mini ? 9 : 20, G = mini ? 4 : 6, x0 = cx - 2 * W - 1.5 * G; edge = mini ? cx : 2 * W + 60;
+    for (const [d, y] of [[top, cy - H - 2], [bot, cy + 2]]) { const n = nr(d), sh = d === oth && d !== ref && !no ? o * (W + G) : 0; for (let i = 1; i < 5; i++) pill(x0 + (i - 1) * (W + G) + sh, y, W, H, 3, i === n ? (i === 1 ? T.red : col(d)) : T.line); if (!mini) text(lab(d), cx - edge - 14, y + 16, col(d), 'right'); }
+  }
+  if (showMs && !self) text(!run ? '-- ms' : (ms < -.5 ? '−' : ms > .5 ? '+' : '') + Math.abs(ms).toFixed(0) + ' ms', mini ? w : cx + edge + (S.phase === 'punkt' ? 14 : 18), cy + (mini ? 6 : 8), !run ? T.ph : ok ? T.ok : T.text, mini ? 'right' : 'left', (mini ? 18 : 24) + 'px Bahnschrift, sans-serif');
+}
+
+// ---------- Library ----------
+// SRC.library() liefert {src, title, root, count, sel, first, items, kind: 'tracks'|'dirs', msg, note}; first = Nummer des ersten Eintrags in items
+const ICON = { usb: '<rect x="7" y="9" width="12" height="15" rx="2"/><path d="M9.5 9V3h7v6M12 5.5v1M14 5.5v1"/>', cloud: '<path d="M8 20a5 5 0 0 1 .5-10 6.5 6.5 0 0 1 12 2A4 4 0 0 1 20 20z"/>', list: '<path d="M4 7h12M4 13h12M4 19h7M19.5 10v9"/><circle cx="17" cy="19.5" r="2.5"/>', folder: '<path d="M3 21V5h7l3 3h10v13z"/>', gear: '<circle cx="13" cy="13" r="3.5"/><path d="M13 3v3.5M13 19.5V23M3 13h3.5M19.5 13H23M6 6l2.4 2.4M17.600 17.600 20 20M20 6l-2.400 2.400M8.400 17.600 6 20"/>', box: '<rect x="3" y="5" width="20" height="16" rx="2"/><path d="M3 10h20M9 14h8"/>' };
+const icon = n => svg(26, 26, ICON[n] || ICON.list, 2).replace('width="26" height="26"', 'width="30" height="30"');
+// keep images in memory so nothing flickers while scrolling
+const IMG = new Map(); function image(slot, url, cls) { const id = slot + url; let im = IMG.get(id); if (!im) { im = new Image(); im.alt = ''; im.src = url; im.onerror = () => { im.style.visibility = 'hidden'; }; IMG.set(id, im); if (IMG.size > 300) IMG.delete(IMG.keys().next().value); } im.className = cls; return im; }
+let libTop = 0;
+function drawLib() {
+  const el = $('.lib'); if (!el) return;
+  const m = SRC.library(), L = m.items, s = m.sel, N = Math.floor({ solo: 476, dual: 476, duo: 388, quad: 668 }[view] / 59), tr = m.kind === 'tracks', R = D[other()], rn = 'Deck ' + (R.i + 1), total = m.count || L.length, x = s >= 0 ? L[s] : null;
+  const abs = m.first + Math.max(0, s); libTop = clamp(0, Math.max(0, total - N), abs < libTop + 1 ? abs - 1 : abs > libTop + N - 2 ? abs - N + 2 : libTop); const a = clamp(0, Math.max(0, L.length - N), libTop - m.first);
+  const vis = L.slice(a, a + N), on = t => t.id ? D.filter(d => d.v.id === t.id).map(d => `<span class="dk">${d.i + 1}</span>`).join('') : '';
+  const rows = vis.map((x, j) => { const i = a + j, c = i === s ? ' sel' : '';
+    return tr ? `<div class="row${c}" data-n="${i}"><div class="nocov"></div><div class="t"><b>${on(x)}${esc(x.title)}</b><i>${esc(x.artist)}</i></div><canvas data-t="${i}"></canvas><div class="b num">${x.bpm ? x.bpm.toFixed(1) : ''}</div><div class="k num${fits(x.key, R.v.key) ? ' fit' : ''}">${esc(x.key)}</div></div>`
+      : `<div class="row dir${c}" data-n="${i}" style="padding-left:${10 + (x.level || 0) * 24}px"><div class="ic">${icon(x.icon)}</div><b>${esc(x.name)}</b><div class="b num">${esc(x.sub)}</div></div>`; }).join('');
+  let side = '';
+  if (tr && x) {
+    const bpm = R.bpm || 0, p = x.bpm && bpm ? (bpm / x.bpm - 1) * 100 : null, f = fits(x.key, R.v.key), known = /^\d+[AB]$/.test(x.key) && R.v.key;
+    side = `<div class="big"></div><h3>${esc(x.title)}</h3><p>${esc(x.artist)}</p><div class="f num"><span>${x.bpm ? x.bpm.toFixed(1) : '---.-'}</span><span class="key${f ? ' fit' : ''}">${esc(x.key || '--')}</span>${x.dur ? `<span>${mmss(x.dur)}</span>` : ''}</div><div class="sw"><canvas></canvas></div>${known ? `<div class="fitline${f ? ' fit' : ''}">${f ? `Key matches ${rn}` : `Key does not match ${rn} (${esc(R.v.key)})`}</div>` : ''}${p !== null ? `<div class="fitline">Pitch for ${bpm.toFixed(1).replace('.0', '')} BPM: ${p < 0 ? '−' : '+'}${Math.abs(p).toFixed(1)} %</div>` : ''}`;
+  } else if (x) side = `<h3 style="margin:0">${esc(x.name)}</h3><p>${esc(x.sub)}${typeof x.sub === 'number' ? ' Tracks' : ''}</p>${(m.peek || []).slice(0, view === 'duo' ? 5 : 8).map(t => `<div class="pk"><b>${esc(t.title)}</b><i>${esc(t.artist)}</i></div>`).join('')}`;
+  const th = Math.max(6, N / Math.max(N, total) * 100), foot = view === 'solo' || view === 'dual' ? SRC.decks().map(i => D[i]).map(d => `<div class="fd${acts.includes(d.i) ? ' act' : ''}" data-i="${d.i}"><div class="n">${d.i + 1}</div><b>${esc(d.title) || '– – –'}</b><span class="p">${esc(d.v.key)}</span><span class="r"></span><u></u></div>`).join('') : '';
+  el.innerHTML = `<div class="lh${m.msg ? (m.msg.kind === 'error' ? ' bad' : ' info') : ''}">${m.msg ? `<b>${esc(m.msg.text)}</b>` : `${m.root ? '' : svg(14, 22, '<path d="M11 3 3 11l8 8"/>')}${m.src ? `<i>${esc(m.src)}</i>` : ''}<b>${esc(m.title)}</b><span class="num">${tr && total ? abs + 1 + ' / ' + total : ''}</span>`}</div><div class="rows${!m.note && total > N ? ' sc' : ''}">${m.note ? `<p class="note">${esc(m.note)}</p>` : rows}${!m.note && total > N ? `<div class="sb"><u style="height:${th}%;top:${libTop / (total - N) * (100 - th)}%"></u></div>` : ''}</div><div class="side">${side}</div>${foot && `<div class="foot num">${foot}</div>`}`;
+  el.querySelectorAll('.row').forEach(r => { const i = +r.dataset.n, x = L[i]; if (tr && x.cover) r.querySelector('.nocov').replaceWith(image('r', x.cover, '')); if (tr) mini(r.querySelector('canvas'), x); r.onclick = () => SRC.row(i); });
+  if (tr && x) { if (x.cover) el.querySelector('.big').replaceWith(image('g', x.cover, 'big')); mini(el.querySelector('.sw canvas'), x); }
+  el._f = [...el.querySelectorAll('.fd')].map(e => ({ el: e, d: D[+e.dataset.i], r: e.querySelector('.r'), u: e.querySelector('u') })); footer();
+}
+function footer() { const el = $('.lib'); if (el && el._f) for (const f of el._f) { const d = f.d, left = Math.max(0, d.dur - d.pos), w = d.dur > 0 && left < WARN && d.playing; put1(f.r, d.dur > 0 ? '−' + mmss(left) : '--:--', false); f.u.style.width = d.dur > 0 ? `calc((100% - var(--nw)) * ${clamp(0, 1, d.pos / d.dur).toFixed(4)})` : '0'; f.el.classList.toggle('warn', w); f.el.classList.toggle('last', w && left < 10); } }
+// x.mini: bytes of the small waveform, or a function that delivers them (later)
+function mini(cv, x) { const o = typeof x.mini === 'function' ? x.mini(() => cv.isConnected && mini(cv, x)) : x.mini, [g, w, h] = ctx(cv); if (!o || !o.length) { g.fillStyle = T.line; g.fillRect(0, h - 2, w, 2); return; } g.setTransform(1, 0, 0, 1, 0, 0); graph(g, o, cv.width, cv.height); }
+
+// ---------- Einstellungen-Fenster ----------
+const val = k => k === 'view' ? view : S[k], dots = t => `<div class="dots">${[t.bg, t.acc, ...t.w.slice(0, 2)].map(c => `<i style="background:${c}"></i>`).join('')}</div>`;
+function drawSet() {
+  const el = $('.set'); if (!el) return;
+  el.innerHTML = `<div class="sh">Settings<button type="button" aria-label="Close">${svg(20, 20, '<path d="M3 3l14 14M17 3 3 17"/>')}</button></div><div class="srs">${SETS.map(([k, n, o], i) => `<div class="sr${i === si ? ' on' : ''}${k === 'theme' ? ' th' : ''}"><b>${n}</b><div class="sg">${o.map(([v, t]) => `<button type="button" class="${v === val(k) ? 'cur' : ''}" aria-pressed="${v === val(k)}" data-r="${i}" data-v="${v}">${k === 'theme' ? dots(TH[v]) : ''}${t}</button>`).join('')}</div>${k === 'phase' && S.phase !== 'aus' ? '<div class="pv"><canvas></canvas></div>' : ''}</div>`).join('')}</div>`;
+  el.querySelector('.sh button').onclick = () => SRC.openSet(false);
+  el.querySelectorAll('.sg button').forEach(b => b.onclick = () => { si = +b.dataset.r; SRC.put(SETS[si][0], SETS[si][2].find(x => String(x[0]) === b.dataset.v)[0]); });
+}
+
+// ---------- ein Bild ----------
+function render() {
+  FRAME = performance.now();
+  const full = lib && (view === 'solo' || view === 'dual');      // library covers the decks completely
+  if (!full) for (const r of EL) { texts(r); if (!lib) wave(r.wave, r.d); if (!lib || view === 'duo') over(r.over, r.d); if (view === 'quad' && !nophase()) sync(r.pm, D[MASTER], r.d, true); }
+  if (lib) footer();
+  const pv = $('.pv canvas'); if (pv) sync(pv, D[MASTER], D[act === MASTER ? partner() : act], true);      // Vorschau in den Einstellungen
+  if (lib || nophase()) return;
+  if (view === 'dual') document.querySelectorAll('.two canvas').forEach(c => sync(c, D[MASTER], D[+c.dataset.i], true));
+  else if (view !== 'quad') { const c = $('.sync canvas'), p = SRC.decks(); if (c) view === 'solo' ? sync(c, D[MASTER], D[act === MASTER ? partner() : act]) : sync(c, D[p[0]], D[p[1]]); }
+}
+// the title row opens the library, the time toggles between remaining and elapsed
+$('#screen').addEventListener('click', e => { if (e.target.closest('.set')) return; if (e.target.closest('.time')) { elapsed = !elapsed; return; } if (e.target.closest('.lh')) return SRC.back(); if (e.target.closest('.open')) SRC.title(+e.target.closest('.deck').dataset.i); });
+$('#screen').addEventListener('keydown', e => { if (e.target.closest('.open') && e.key === 'Enter') { e.stopPropagation(); e.target.click(); } });
+addEventListener('resize', () => { fit(); if (lib) drawLib(); });
+</script><script>// ============================================================================
+//  Live-Daten aus der Brücke (rkbx_live.py). Aufruf: /neu.html?deck=1 bzw. deck=2 (1 = Monitor für Deck 1/3, 2 = für 2/4)
+// ============================================================================
+const SIDE = new URLSearchParams(location.search).get('deck') === '2' ? 1 : 0;
+document.body.classList.add('live');
+let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, zoomSeen, shape = '';
+const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null }));
+const post = (url, o) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
+// Track-Daten: die letzten 8 bleiben im Speicher, damit der Wechsel zwischen den Decks sofort geht
+const TC = new Map(), ver = () => '?r=' + (ST && ST.run || 0);
+function getTrack(id) {
+  if (!TC.has(id)) { TC.set(id, fetch('/track/' + id + ver()).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { if (!j || j.error || !j.pwv5) TC.delete(id); return j && !j.error ? makeTrack({ ...j, cover: j.cover ? `/cover/${id}${ver()}` : '' }) : null; })); if (TC.size > 8) TC.delete(TC.keys().next().value); }
+  return TC.get(id);
+}
+const MINI = new Map();
+const miniOf = id => again => { if (!id) return null; if (!MINI.has(id)) { MINI.set(id, null); fetch('/mini/' + id + ver()).then(r => r.json()).then(j => { MINI.set(id, bytes(j.w)); again(); }).catch(() => MINI.delete(id)); if (MINI.size > 400) MINI.delete(MINI.keys().next().value); } else if (!MINI.get(id)) setTimeout(() => MINI.get(id) && again(), 250); return MINI.get(id); };
+
+// Positions-Nachführung. rekordbox erneuert die Position rund 60 Mal pro Sekunde (gemessen: alle 17 ms, Schwankung bis 4 ms). Die Anzeige läuft LAG Sekunden hinterher:
+// so liegt fast immer schon der nächste Messwert vor, und beim Anhalten oder bei CUE muss nichts geschätzt und wieder zurückgenommen werden.
+const LAG = .04, STILL = .03;      // STILL: kommt so lange kein neuer Wert, steht das Deck
+function sample(tr, t, x, r, LP) {
+  const b = tr.b || (tr.b = []), l = b[b.length - 1]; if (!l) { b.push([t, x]); return; }
+  const dt = t - l[0]; if (dt <= 0) { l[1] = x; return; }
+  const L = LP ? LP[1] - LP[0] : 0; if (L > 0 && x >= LP[0] - .05 && x < LP[1] + .05) { const n = Math.round((l[1] + dt * r - x) / L); if (n) for (const q of b) q[1] -= n * L; }      // Loop-Rücksprung: Verlauf mitnehmen
+  if (Math.abs(x - l[1]) > .08 + 3 * dt) { b.length = 0; tr.jump = true; }                // CUE, Hot Cue, Beat Jump: neu ansetzen
+  else if (dt > .06) { const y = l[1]; b.length = 0; b.push([t - .017, y]); }              // stand vorher
+  b.push([t, x]); if (b.length > 6) b.shift();
+}
+// now und last in der Uhr der Brücke (s); last = Zeitpunkt ihrer letzten Ablesung
+function follow(tr, now, last, r, LP) {
+  const b = tr.b, n = b ? b.length : 0; if (!n) { tr.run = false; return tr.p = 0; }
+  const e = b[n - 1], f = b[0], T = now - LAG, fresh = last - e[0] < STILL, v = n > 1 ? (e[1] - f[1]) / (e[0] - f[0]) : 0, run = tr.run = fresh && n > 3 && Math.abs(v / r - 1) < .25;
+  const L = LP ? LP[1] - LP[0] : 0, inL = L > 0 && e[1] >= LP[0] - .05 && e[1] < LP[1] + .05, wrap = x => inL && x >= LP[1] ? LP[0] + (x - LP[0]) % L : x; let x;
+  if (run) { let m = 0; for (const q of b) m += q[1] - r * q[0]; x = m / n + r * Math.min(T, now - last < .06 ? e[0] + .012 : e[0] + .3); }
+  else if (T >= e[0]) x = e[1] + (fresh ? v * Math.min(.02, T - e[0]) : 0);
+  else { let i = n - 1; while (i > 0 && b[i - 1][0] > T) i--; x = i ? b[i - 1][1] + (b[i][1] - b[i - 1][1]) * (T - b[i - 1][0]) / (b[i][0] - b[i - 1][0]) : f[1]; }
+  const dt = tr.t === undefined ? 0 : clamp(0, .1, now - tr.t); tr.t = now; x = wrap(x);
+  let p = !Number.isFinite(tr.p) || tr.jump ? x : wrap(tr.p + (run ? dt * r : 0)), d = x - p; if (inL && Math.abs(d) > L / 2) d -= Math.sign(d) * L; tr.jump = false;
+  p = Math.abs(d) > .08 ? x : wrap(p + d * (run ? .03 + .09 * Math.min(1, Math.abs(d) / .015) : .5)); return tr.p = !run && Math.abs(x - p) < .0005 ? x : p;
+}
+// Loop-Länge aus dem Beatgrid; nur glatte Längen bekommen eine Zahl
+function loopText(v, LP) {
+  if (v.beat.length < 2) return 'Loop'; const n = frac(v.beat, LP[1]) - frac(v.beat, LP[0]);
+  for (let e = -5; e <= 9; e++) { const x = 2 ** e; if (Math.abs(n - x) < Math.max(.01, x * .01)) return (x >= 1 ? x : '1/' + 2 ** -e) + (x > 1 ? ' Beats' : ' Beat'); } return Math.abs(n - Math.round(n)) < .02 && n > 1 ? Math.round(n) + ' Beats' : 'Loop';
+}
+
+// neuer Stand von der Brücke, rund 60 Mal pro Sekunde
+let CLK; let ziel = null;      // Deck, dessen Titelzeile angeklickt wurde: nur dann weiß ein Mausklick im geteilten Bildschirm, wohin er laden soll
+function take(st) {
+  if (ST && ST.run !== st.run) return location.reload();      // Brücke neu gestartet: alte Track-Nummern gelten nicht mehr
+  ST = st; online = true;
+  // Uhr der Brücke auf die der Seite umrechnen: die schnellste Nachricht zählt, verspätete verschieben nichts
+  const c = performance.now() / 1000 - st.t; CLK = CLK === undefined || Math.abs(c - CLK) > 1 ? c : Math.min(c, CLK + 5e-6);
+  for (let i = 0; i < 4; i++) {
+    const k = D[i], p = P[i], d = st.decks[i] || {}, u = (st.decks_usb || [])[i], ld = (st.loading || [])[i] || null; p.d = d; p.ld = ld; p.u = u && u.t && st.t - u.t < 1.5 ? u : null;
+    // Ladevorgang: Deck leeren und rot melden; läuft der alte Track noch, bleibt er sichtbar, bis rekordbox ihn ersetzt
+    if (ld && !ld.err && !d.playing && p.ldT !== ld.t) { p.ldT = ld.t; p.track = 0; k.v = NT; }
+    const hold = ld && !ld.err && p.ldT === ld.t;
+    if (d.track !== p.tid) { p.tid = d.track; p.tr = {}; p.last = null; }
+    if (Number.isFinite(d.time) && d.time !== p.last) { p.last = d.time; const q = p.u ? p.u.loop : u && u.loop && d.time > u.loop[0] - .05 && d.time < u.loop[1] + .1 ? u.loop : null; sample(p.tr, d.stamp || st.t, d.time, d.tempo || d.rate || 1, q); }
+    if (d.track !== p.failed) p.failed = 0;
+    if (!hold && d.track > 0 && d.title && d.track !== p.track && d.track !== p.loading && d.track !== p.failed) { const id = d.track; p.loading = id; getTrack(id).then(t => { if (p.loading !== id) return; p.loading = 0; if (t) { k.v = t; p.track = id; if (lib) drawLib(); } else p.failed = id; }); }
+    if (!(d.track > 0)) { p.loading = 0; if (p.track) { p.track = 0; k.v = NT; } }
+  }
+  const z = st.zoom || 0; if (zoomSeen !== undefined && z !== zoomSeen) zoomStep(zoomSeen - z); zoomSeen = z;      // SHIFT+BROWSE am DDJ: rechts = hinein
+  if (st.master >= 0 && st.master < 4) MASTER = st.master;
+  const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = v; setOpen = !!open; si = r || 0; paint(); }
+  const ly = (st.layer || [1, 2]).map(x => x - 1), b = st.browse || {}; act = ly[SIDE]; acts = view === 'solo' || view === 'dual' ? [act] : ly; if (lib && !b.open) ziel = null; lib = !!b.open;
+  const sh = [view, act, acts, MASTER, lib, setOpen, SRC.decks()].join('|'); if (neu || sh !== shape) { shape = sh; advance(performance.now()); build(); }
+  if (lib && b.seq !== libSeq && !libBusy) { libBusy = true; fetch('/browse').then(r => r.json()).then(x => { libData = x; libSeq = b.seq; if (lib) drawLib(); }).catch(() => {}).finally(() => { libBusy = false; }); }
+}
+function message(k, p) {
+  const d = p.d, ld = p.ld; if (!online) return { text: 'No connection to the bridge', grey: true }; if (!ST.connected) return { text: ST.error || 'Waiting for rekordbox …', grey: true };
+  if (ld && ld.err) return { text: ld.err, sub: ld.title }; if (ld) return { text: d.playing && !(d.track > 0) ? 'Analyzing waveform …' : 'Loading track …', sub: ld.title }; if (p.loading && !k.v.W) return { text: 'Loading track …', sub: d.title };
+  if (k.v.W) return null; return k.v !== NT ? { text: k.v.id >= 95e8 ? 'Analyzing waveform …' : 'No waveform' } : { text: d.playing ? 'No waveform' : 'No track' };
+}
+// Werte für das nächste Bild hochrechnen
+function advance(now) {
+  if (!ST) return;
+  for (let i = 0; i < 4; i++) {
+    const k = D[i], p = P[i], d = p.d, u = p.u, v = k.v; k.playing = online && !!d.playing;
+    const lu = ST.decks_usb[i] || {}, lp = u ? u.loop : lu.loop && d.time > lu.loop[0] - .05 && d.time < lu.loop[1] + .1 ? lu.loop : null;      // am DDJ nicht gewähltes Deck: Bereich und Loop von zuletzt, Tempo aus rekordbox
+    if (u) k.pct = u.pct; else if (d.tempo) k.pct = (d.tempo - 1) * 100; else if (k.playing && d.rate > 0) k.pct = Math.round((d.rate - 1) * 1000) / 10; else if (v === NT) k.pct = 0;
+    const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp)) || 0; k.run = p.tr.run;
+    if (!(lp && has)) k.loop = null; else if (!k.loop || k.loop[0] !== lp[0] || k.loop[1] !== lp[1] || k.loop[3] !== v) k.loop = [lp[0], lp[1], loopText(v, lp), v];
+    k.bpm = !has ? 0 : u ? u.bpm : (d.tempo && d.obpm || v.bpm) * r; k.range = lu.range || null; const ld = p.ld && !p.ld.err && v === NT; k.title = v.title || (ld ? p.ld.title : '') || (has || p.loading ? d.title : '') || ''; k.artist = v.artist || (has && d.artist) || ''; k.msg = message(k, p);
+  }
+}
+// Library: die Brücke schickt 12 Zeilen rund um die Markierung
+const IC = { USB1: 'usb', SoundCloud: 'cloud', Spotify: 'cloud', Beatport: 'cloud', Beatsource: 'cloud', TIDAL: 'cloud', 'rekordbox Collection': 'box', 'rekordbox Playlists': 'list', Settings: 'gear' };
+const rowOf = r => ({ id: r.id, title: r.title, artist: r.artist, bpm: parseFloat(String(r.bpm ?? '').replace(',', '.')) || 0, key: cam(r.key), cover: r.id ? `/cover/${r.id}${ver()}` : '', mini: miniOf(r.id) });
+SRC = {
+  partner: () => ((ST && ST.layer || [1, 2])[1 - SIDE]) - 1,
+  decks() { const ly = (ST && ST.layer || [1, 2]).map(x => x - 1); return view === 'solo' ? [ly[SIDE]] : view === 'dual' ? [SIDE, SIDE + 2] : view === 'duo' ? ly : [0, 1, 2, 3]; },
+  library() {
+    const d = libData || { wait: true }, menu = d.title === 'SOURCE', rows = (d.rows || []).map(rowOf), tree = d.focus !== 'list', first = !tree && d.rows && d.rows[0] && d.rows[0].no ? d.rows[0].no - 1 : 0, src = d.src || 'USB1';
+    const its = tree ? (d.tree || []).map(e => ({ name: e.name, level: e.level, sub: e.n, icon: menu ? IC[e.name] : e.pl ? 'list' : d.lib ? 'folder' : 'list' })) : rows;
+    const note = d.covered ? 'rekordbox is covered' : d.unknown ? 'Track list in rekordbox is not visible' : d.wait && !its.length ? (d.src ? d.src + ' is opening …' : 'Reading the list …') : its.length ? '' : tree ? 'No entries' : 'Playlist is empty';
+    return { title: menu ? 'Sources' : tree && d.title === 'PLAYLIST' ? 'USB1' : d.title || '', src: menu || d.title === src || (tree && d.title === 'PLAYLIST') ? '' : src, root: menu, count: tree ? its.length : d.count || its.length, sel: (tree ? d.tree_sel : d.sel) ?? -1, first, items: its, kind: tree ? 'dirs' : 'tracks', peek: tree ? rows : null, msg: d.msg, note };
+  },
+  // Maus oder Touch: erst markieren, ein zweiter Klick auf dieselbe Zeile öffnet bzw. lädt auf das Deck dieser Seite
+  row(i) { const m = SRC.library(), n = i - m.sel; if (m.sel >= 0 && n) post('/lib', { kind: 'turn', val: n }); else if (m.kind === 'dirs' || ziel !== null || acts.length === 1) post('/lib', { kind: 'load', val: (ziel ?? act) + 1 }); },
+  back() { post('/lib', { kind: 'back', val: 0 }); }, title(i) { ziel = lib ? null : i; post('/lib', { kind: 'view', val: 0 }); }, openSet(on) { post('/ui', { open: on }); }, put(k, v) { post('/ui', { [k]: v }); } };
+$('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (lib) post('/lib', { kind: 'turn', val: n }); else if (!setOpen) zoomStep(n); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') zoomStep(-1); else if (e.key === 'ArrowDown') zoomStep(1); });
+function tick(now) { advance(now); render(); requestAnimationFrame(tick); }
+paint(); D.forEach(k => { k.msg = { text: 'Waiting for rekordbox …', grey: true }; }); build();
+const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; };
+requestAnimationFrame(tick);
+</script></body></html>
