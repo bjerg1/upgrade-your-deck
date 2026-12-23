@@ -146,6 +146,10 @@ This is an independent hobby project. It is not affiliated with or endorsed by A
 
 It contains no code, firmware or keys from rekordbox. It reads the memory of the running program and, through pyrekordbox, copies of its database. The license terms of rekordbox may not allow that, so please decide for yourself. Use it at your own risk and keep a backup of your library.
 
+## Support
+
+The project is free and stays free. If it helped you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/fourfourmusic).
+
 ## Credits
 
 - [rkbx_link](https://github.com/grufkork/rkbx_link) and its fork [rkbx_os2l](https://github.com/fjel/rkbx_os2l): memory addresses of rekordbox
