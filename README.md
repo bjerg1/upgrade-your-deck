@@ -9,11 +9,14 @@ rekordbox keeps doing what it does best: audio, mixing and the controller. This 
 > [!IMPORTANT]
 > This is a working personal setup, published so that others can build on it. It is **not** a finished product. It was built for exactly one combination: **Windows, rekordbox 7.2.8 and a DDJ-1000**. If you use something else, expect to change code.
 
+> [!CAUTION]
+> **rekordbox must stay open and visible, and its library must be open.** This is the most important rule. The bridge finds your tracks by looking at the rekordbox window. If that window is minimized, too small or showing something else, browsing and loading fail. **SoundCloud and other streaming sources are especially sensitive and often do not work.** Please read [Before you play](#before-you-play).
+
 ## What it does
 
 - **Deck view:** scrolling waveform, overview, cues, loops, key, BPM, tempo, remaining time and phase meter
 - **Library on the screens:** turn BROWSE, open playlists, press LOAD. The track loads in rekordbox, on the deck you chose
-- **Sources:** USB stick, rekordbox collection and playlists, SoundCloud and other streaming services inside rekordbox
+- **Sources:** USB stick, rekordbox collection and playlists. SoundCloud and other streaming services inside rekordbox work too, but are **experimental**
 - **Four decks:** the screens follow the DECK buttons of the controller, or show two or four decks at once
 - **Settings on the screen:** two designs, seven color themes, three waveform styles, several layouts
 
@@ -91,14 +94,35 @@ To quit, double-click **`Stop.cmd`**.
 | VIEW | Open and close the library |
 | SHIFT + turn BROWSE | Zoom the waveform |
 
-Keep rekordbox in the large library view and do not minimize it. The bridge has to see its window.
+## Before you play
+
+The decks and waveforms run on their own. **The library and loading depend on the rekordbox window.** Check this every time:
+
+1. **Leave rekordbox open.** Do not minimize it and do not put a rekordbox dialog in front.
+2. **Use the large library view.** Click into rekordbox and press SPACE if the library is small.
+3. **Open the source once by hand in rekordbox.** For the USB stick, open its playlists. For SoundCloud, log in and open one of your playlists there.
+4. **Sort the track list by #.** With another sorting the bridge cannot find the row.
+5. **Then leave the mouse alone.** If you click around in rekordbox while the bridge is working, it loses its place.
+6. **Test one track from every source** before you play for real.
+
+**If something does not load,** the reason is shown on the screen. The bridge stops instead of loading a wrong track.
+
+| Message | What helps |
+|---|---|
+| Source in rekordbox is not available | Open the source by hand in rekordbox, then try again |
+| Track list in rekordbox is not active | Press BACK and open the playlist again |
+| The list has changed and is being read again | Wait a few seconds until the list is complete, then press LOAD again |
+| Please open "Playlists" of the USB stick | Open the playlists of the stick by hand in rekordbox |
+| rekordbox library is too small | Hide the sampler or press SPACE in rekordbox |
+
+If nothing helps, load the track with the mouse in rekordbox. The screens still show it. Have that ready as your plan B, and use a USB stick instead of streaming when it matters.
 
 ## Known limits
 
 - **Only rekordbox 7.2.8.** The memory addresses change with every version. With any other version the bridge stops with a message.
 - **Only the DDJ-1000.** Other controllers send different USB data.
 - **Tested on one computer**, with a German rekordbox.
-- USB stick, collection and SoundCloud have been used live. The other streaming services use the same code but are hardly tested.
+- **Library and loading are not fully reliable.** The USB stick works best. SoundCloud failed often in my own tests. The other streaming services use the same code and are hardly tested.
 - **The loopMIDI connection is new in this public version** and has not been tested with rekordbox yet. My own setup creates the port differently.
 - Code comments and some log messages are in German. The screens and the start messages are in English.
 
