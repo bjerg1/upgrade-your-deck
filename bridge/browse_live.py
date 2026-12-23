@@ -1,6 +1,6 @@
 """Browse-Ansicht: hält die sichtbare Trackliste von rekordbox bereit, solange am DDJ geblättert wird.
 Ruht vollständig, wenn niemand blättert. Wiederholte Zeilen werden am Bildmuster erkannt (ohne Texterkennung)."""
-import time, threading, difflib
+import os, time, threading, difflib
 import numpy as np
 import browse_reader as B
 OPEN_S = 12          # so lange bleibt die Ansicht nach der letzten Bewegung offen
@@ -56,6 +56,14 @@ class BrowseView:
                 a = B.capture(pid); return self.read(a) if a is not None else {"covered": True}
             with mss.mss() as sct: s = sct.grab({"left": r[0], "top": r[1], "width": r[2], "height": r[3]})
             return self.read(np.frombuffer(s.bgra, np.uint8).reshape(s.height, s.width, 4)[..., 2::-1])
+    def foto(self, text):
+        """Fehlerbild nach error-pictures/ (nur lokal, die letzten 20)"""
+        import glob; from PIL import Image
+        pid = self.get_pid(); a = B.capture(pid) if pid else None
+        if a is None: return
+        d = os.path.join(B.HERE, "error-pictures"); os.makedirs(d, exist_ok=True); n = "".join(c if c.isalnum() else "-" for c in text)[:60]
+        Image.fromarray(a).save(os.path.join(d, time.strftime("%m%d-%H%M%S-") + n + ".png"))
+        for f in sorted(glob.glob(os.path.join(d, "*.png")))[:-20]: os.remove(f)
     def focus(self):
         """nur nachsehen, wo die Bedienung sitzt (ohne Texterkennung): tree, list, none"""
         pid = self.get_pid(); a = B.capture(pid) if pid else None

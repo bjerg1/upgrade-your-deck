@@ -25,6 +25,8 @@ class Library:
         self.lst = None            # offene Playlist: [Knoten, Markierung, oberste Zeile]
         self.menu = False; self.msel = 0; self.src = "usb"
         self.rv = None; self.rq = []; self.rev = threading.Event(); self.rbusy = False      # fremde Quelle: letzte Ansicht, Befehle
+        self.auf = (0, 0)          # Drehung, die die Library geöffnet hat: (Beginn, letzter Klick)
+        self.ziel = None           # fremde Quelle: Zeile, auf der rekordbox nach dem Drehen stehen muss
         self.rl = None             # geöffnete fremde Liste: {key, title, count, rows, sel, top, pos}
         try: self.listen = json.load(open(LFILE, encoding="utf-8"))
         except Exception: self.listen = {}
@@ -79,12 +81,13 @@ class Library:
             if self.rbusy == "load" or any(c[0] == "rload" for c in self.rq): return      # rekordbox wird gerade auf die Zeile gestellt
             if not was:
                 if kind != "back":
-                    self.until = now + OPEN_S
+                    self.until = now + OPEN_S; self.auf = (now, now) if kind == "turn" else (0, 0)
                     if self.src == "usb": self.loader.prepare()
                     else: self.ask("look")
             elif kind == "view": self.until = 0
+            elif kind == "turn" and now - self.auf[1] < 0.25 and now - self.auf[0] < 0.7: self.auf = (self.auf[0], now)      # Rest der Drehung, die nur öffnen sollte
             else:
-                self.until = now + OPEN_S
+                self.until = now + OPEN_S; self.auf = (0, 0)
                 if self.menu: self.in_menu(kind, val)
                 elif self.rl and kind == "turn": self.rl["sel"], self.rl["top"] = self.move(self.rl["sel"], self.rl["top"], self.rl["count"], val); self.rev.set()
                 elif self.rl and kind == "back": self.rl = None; self.ask("tree")
@@ -141,7 +144,7 @@ class Library:
             if ok: self.msg = None; self.ctx.loading(deck)
             else:
                 self.ctx.loading(deck, err=text); threading.Timer(7, self.clear_err, (deck, text)).start()
-                if not sent: self.rq.clear(); self.until = now + OPEN_S; self.say(text, "error", 8)
+                if not sent: self.rq.clear(); self.say(text, "error", 8)      # Grund steht auf dem Deck; die Library nicht von selbst aufmachen
         self.publish(); self.ev.set()
     def clear_err(self, deck, text):
         x = self.state["loading"][deck - 1]
@@ -153,7 +156,7 @@ class Library:
             x = self.state["loading"][deck - 1]
             if x is None or x["t"] > sent: return                  # inzwischen erkannt oder neuer Ladebefehl
             time.sleep(0.05)
-        if not self.ende: self.done(False, "rekordbox did not load the track (playing or locked?)", deck, True)
+        if not self.ende: self.done(False, "Not loaded: is the deck playing? Also check the audio settings in rekordbox", deck, True)
     # ---- fremde Quellen: Befehle laufen nacheinander in einem eigenen Faden ----
     @staticmethod
     def mark(v):
@@ -164,7 +167,8 @@ class Library:
     def ask(self, kind, val=0):
         v = self.rv or {}; t, s = v.get("tree") or [], v.get("tree_sel")
         if kind == "turn" and v.get("focus") == "tree" and s is not None and 0 <= s + val < len(t):      # im sichtbaren Baum: Markierung sofort bewegen, rekordbox zieht nach
-            R = [x.get("row", i) for i, x in enumerate(t)]; self.rv = dict(v, tree_sel=s + val, rows=[], sel=None, title=t[s + val]["name"]); val = R[s + val] - R[s]
+            R = [x.get("row", i) for i, x in enumerate(t)]; self.rv = dict(v, tree_sel=s + val, rows=[], sel=None, title=t[s + val]["name"]); val = R[s + val] - R[s]; self.ziel = self.mark(self.rv)
+        elif kind == "turn": self.ziel = None
         if kind == "turn" and self.rq and self.rq[-1][0] == "turn": self.rq[-1] = ("turn", self.rq[-1][1] + val, None)      # schnelles Drehen zusammenfassen
         elif kind == "load" and v.get("focus") != "tree" and (self.rbusy or self.rq): return      # rekordbox ist noch beim Blättern: Druck zählt nur auf das, was zu sehen ist
         else: self.rq.append((kind, val, self.mark(self.rv)))
@@ -197,8 +201,16 @@ class Library:
             v = self.rv or {}; self.rv = dict(v, focus="tree", rows=[], sel=None); self.publish(); return self.seen(self.loader.to_tree(self.src))
         if kind == "rload": return self.rload(val, *shown)
         if kind == "turn" and (self.rv or {}).get("focus") == "tree" and self.reader_focus() == "tree":
-            p.steps(val); time.sleep(0.12)
-            if not self.rq: self.rwait({}, 0.6, 0.05)
+            with self.mx: ziel, vor = (None if self.rq else self.ziel), self.rv
+            p.steps(val); time.sleep(0.05); end = time.time() + 1.2
+            if not ziel:
+                if not self.rq: self.rwait(vor, 0.6, 0.05)
+                return
+            while time.time() < end and not self.rq and not self.ende:      # rekordbox hinkt nach: alte Bilder nicht anzeigen, sonst springt die Markierung zurück und man dreht zu weit
+                v = self.loader.look()
+                if self.mark(v) == ziel: self.seen(v); return
+                time.sleep(0.03)
+            if not self.rq: self.rlook()
             return
         v = self.ready()
         if kind == "turn":
@@ -247,9 +259,15 @@ class Library:
         old = self.listen.get(key); f = self.first(l); seen = self.place(l, v, f)
         if old and len(old) == v["count"] and seen and all(old[i] and self.same(old[i], l["rows"][i]) for i in seen): l["rows"] = [o or r for o, r in zip(old, l["rows"])]      # unverändert: gespeicherte Fassung
         if v.get("sel") is not None: l["sel"] = max(0, min(v["count"] - 1, round(f + v["ry"][v["sel"]]))); l["top"] = max(0, min(l["sel"], v["count"] - ROWS))
+        l["pos"] = l["sel"] if v.get("sel") is not None else None      # hier steht die Markierung in rekordbox, auch wenn das Einlesen die Ansicht wegrollt
         l["new"] = sum(r is None for r in l["rows"])
         with self.mx: self.rl = l
         self.publish()
+    def neu_lesen(self, l, count=None):
+        """gespeicherte Zeilen verwerfen, die Liste wird neu eingelesen"""
+        with self.mx:
+            n = l["count"] = count or l["count"]; l["key"] = f"{self.src}|{l['title']}|{n}"; l["rows"] = [None] * n; l["fail"] = {}; l["new"] = n; l.pop("nc", None)
+            l["sel"] = min(l["sel"], n - 1); l["top"] = max(0, min(l["top"], n - ROWS))
     def place(self, l, v, f):
         """sichtbare Zeilen an ihre Nummer schreiben"""
         out = []
@@ -273,6 +291,9 @@ class Library:
         v = self.loader.look()
         if self.rl is not l: return False
         if v.get("title") != l["title"] or v.get("count") != l["count"]:      # in rekordbox wurde etwas anderes geöffnet
+            if v.get("title") == l["title"] and v.get("count"):      # gleiche Liste, aber Titel dazugekommen oder weg (zweimal gesehen, damit ein Lesefehler nichts auslöst)
+                if l.get("nc") == v["count"]: self.neu_lesen(l, v["count"]); self.publish(); return True
+                l["nc"] = v["count"]
             l["fail"][i] = l["fail"].get(i, 0) + 1; time.sleep(0.3); return True
         w2 = self.wert(); self.place(l, v, self.first(l, w2))
         for k in range(i, min(l["count"], i + 2)):
@@ -280,24 +301,47 @@ class Library:
         self.publish(); return True
     def rload(self, deck, idx, row):
         """Markierung in rekordbox auf die Zeile bringen, Titel prüfen, laden"""
-        l = self.rl; p = self.loader.port; t0 = time.time(); log = []
+        l = self.rl; log = []
         if not l: return
-        F = "Not loaded: "
+        for baum in (False, True):      # zweiter Versuch: Liste über den Ordnerbaum frisch öffnen
+            try: return self.rload1(l, deck, idx, row, log, baum)
+            except RuntimeError as e:
+                print("Laden:", e, log, flush=True)
+                if baum or not ("not active" in str(e) or "not found" in str(e)): raise
+                self.loader.foto("first try " + str(e)); log.append("noch mal")
+    def rload1(self, l, deck, idx, row, log, baum):
+        p = self.loader.port; t0 = time.time(); F = "Not loaded: "
+        def zeig(n):
+            """Ansicht dorthin rollen, wo die Markierung stehen muss. Rollen dreht nicht und ist deshalb immer erlaubt."""
+            v = self.loader.look(); w = self.wert()
+            if n is None or not w or not w[1]: return v
+            self.rolle(max(0, n - len(v.get("rows") or []) // 2) * self.unit(l, w)); log.append(f"zeig {n + 1}"); end = time.time() + 0.6
+            while time.time() < end:
+                time.sleep(0.05); v = self.loader.look()
+                if v.get("focus") == "list" and v.get("sel") is not None: break
+            return v
         v = self.loader.look()
-        if v.get("focus") != "list" or v.get("title") != l["title"]:
+        if not baum and v.get("title") == l["title"] and v.get("focus") == "none": v = zeig(l.get("pos"))      # Markierung nur aus dem Bild gerollt
+        if baum or v.get("focus") != "list" or v.get("title") != l["title"]:
             v = self.loader.to_tree(self.src); tr = v.get("tree") or []; s = v.get("tree_sel"); log.append("Baum")
             if s is None or difflib.SequenceMatcher(None, norm(tr[s]["name"]), norm(l["title"])).ratio() < 0.8: raise RuntimeError(F + "the list is no longer open in rekordbox (press BACK and open it again)")
             end = time.time() + 3; v = self.loader.into_list()
+            if v.get("focus") != "list" and v.get("title") == l["title"]: v = zeig(l.get("pos"))
             if v.get("focus") != "list": raise RuntimeError(F + "track list in rekordbox is not active")
             while time.time() < end + 2 and (v.get("title"), v.get("count")) != (l["title"], l["count"]): time.sleep(0.05); v = self.loader.look()
             if (v.get("title"), v.get("count")) != (l["title"], l["count"]): raise RuntimeError(F + "the list is no longer open in rekordbox (press BACK and open it again)")
-        def where():
+        def where(soll=None):
             """Nummer der markierten Zeile, sobald die Ansicht ruhig steht"""
-            end = time.time() + 2.5; last = None
+            end = time.time() + 4; last = None; weg = 0
             while time.time() < end:
                 w = self.wert(); v = self.loader.look(); s = v.get("sel"); k = (w, s)
-                if v.get("focus") != "list": raise RuntimeError(F + "track list in rekordbox is not active")
-                if k == last and s is not None and w == self.wert(): return round(self.first(l, w) + v["ry"][s]), v
+                if v.get("focus") != "list":      # beim Rollen kurz normal: erst nach mehreren Bildern aufgeben
+                    weg += 1; last = None; time.sleep(0.06)
+                    if weg in (5, 10): zeig(soll)
+                    if weg > 14: raise RuntimeError(F + "track list in rekordbox is not active")
+                    continue
+                weg = 0
+                if k == last and s is not None and w == self.wert(): l["pos"] = round(self.first(l, w) + v["ry"][s]); return l["pos"], v
                 last = k; time.sleep(0.03)
             return None, v
         pos = None
@@ -306,10 +350,23 @@ class Library:
             if pos is None:            # Markierung ist außerhalb des Bildes: ein Schritt holt sie herein
                 p.steps(1 if versuch % 2 == 0 else -1); log.append("holen"); time.sleep(0.1); pos, v = where(); continue
             if pos == idx: break
-            p.steps(idx - pos); log.append(f"{idx - pos:+d}"); time.sleep(0.05 + min(0.6, abs(idx - pos) * 0.002)); pos, v = where()
+            p.steps(idx - pos); log.append(f"{idx - pos:+d}"); time.sleep(0.05 + min(0.6, abs(idx - pos) * 0.002)); l["pos"] = idx; pos, v = where(idx)
+        neu = False; passt = lambda r: self.same(dict(r, _dir=self.ctx.dir_of(r["id"])), row); end = time.time() + 2.5; fremd = 0; gelesen = []
+        while pos == idx and not passt(v["rows"][v["sel"]]) and time.time() < end:      # nach einem weiten Sprung lädt rekordbox die Zeilen erst nach: noch mal hinsehen statt aufgeben
+            t = v["rows"][v["sel"]]["title"]
+            if t not in gelesen: gelesen.append(t); log.append(f"las {t[:30]!r}")
+            fremd = fremd + 1 if sum(passt(r) for r in v["rows"]) == 1 else 0
+            if fremd >= 3: break          # der Track steht eindeutig ein paar Zeilen weiter
+            time.sleep(0.12); pos, v = where(idx)
+        if pos == idx and not passt(v["rows"][v["sel"]]):      # Liste ist um ein paar Zeilen verrutscht: steht der Titel genau einmal im Bild, dorthin gehen
+            da = [i for i, r in enumerate(v["rows"]) if passt(r)]
+            if len(da) == 1: n = da[0] - v["sel"]; p.steps(n); log.append(f"verrutscht {n:+d}"); time.sleep(0.1); p2, v = where(); pos = idx if p2 == idx + n else None; neu = True
         x = v["rows"][v["sel"]] if pos == idx else None
         if not x or not self.same(dict(x, _dir=self.ctx.dir_of(x["id"])), row):
-            l["rows"] = [None] * l["count"]; l["fail"] = {}; l["new"] = l["count"]; raise RuntimeError(F + "the list has changed and is being read again")      # nie auf Verdacht laden
+            if baum: l["rows"] = [None] * l["count"]; l["fail"] = {}; l["new"] = l["count"]      # erst nach dem zweiten Versuch: Liste neu einlesen
+            raise RuntimeError(F + "track not found in the list, please load it again")      # nie auf Verdacht laden
+        if neu:                       # richtiger Track, aber die gespeicherte Liste stimmt nicht mehr: beim nächsten Öffnen neu einlesen
+            self.neu_lesen(l, v.get("count"))
         d = row.get("_dir"); wait = self.loader.last + 1.0 - time.time()
         if wait > 0: time.sleep(wait)
         self.ctx.expect(deck, d or {"stream": row}); sent = time.time(); p.load(deck); self.loader.last = sent
@@ -329,6 +386,7 @@ class Library:
                 elif c and self.src != "usb" and not self.menu: self.remote(*c)
                 elif on and not c: self.rlook()
             except Exception as e:
+                if c: self.loader.foto(str(e))
                 if c and c[0] == "rload": self.done(False, str(e), c[1])
                 else:
                     with self.mx:

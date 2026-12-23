@@ -167,8 +167,28 @@ def deck_block(mem, i):
     if not b: return None
     t, tempo, bpm, dur = struct.unpack("<i12xffi", b)
     return (t, tempo, bpm, dur) if 0.3 < tempo < 3 and 20 < bpm < 400 and 0 < dur < 36_000_000 and -1000 <= t <= dur + 5000 else None
+# rekordbox legt die vier Blöcke nicht immer in Deck-Reihenfolge ab (Deck 3 und 4 lagen über Kreuz, die Waveform von Deck 4 stand still).
+# Welcher Block zu welchem Deck gehört, entscheidet deshalb die Tracklänge, die der DDJ je Deck meldet.
+PLATZ = [0, 1, 2, 3]; ZWEIFEL = [0.0] * 4      # Block je Deck; seit wann die Länge nicht passt
+def zuordnen(bl, usb, now):
+    """bl = gelesene Blöcke in Speicherreihenfolge. Liefert je Deck den passenden Block oder None (dann gilt die Position vom DDJ)."""
+    L = [round((u.get("dur") or 0) * 1000) for u in usb]; frisch = [now - u.get("t", 0) < 1.5 for u in usb]
+    passt = lambda i, k: bl[k] is not None and L[i] > 0 and abs(bl[k][3] - L[i]) <= 20
+    out = []
+    for i in range(4):
+        if L[i] <= 0 or passt(i, PLATZ[i]) or bl[PLATZ[i]] is None and not frisch[i]: ZWEIFEL[i] = 0.0; continue
+        if not ZWEIFEL[i]: ZWEIFEL[i] = now
+        if now - ZWEIFEL[i] < 0.3: continue      # direkt nach dem Laden sind Speicher und DDJ kurz verschieden weit
+        k = [k for k in range(4) if k != PLATZ[i] and passt(i, k) and not passt(PLATZ.index(k), k)]
+        if len(k) == 1:
+            j = PLATZ.index(k[0]); PLATZ[i], PLATZ[j] = PLATZ[j], PLATZ[i]; ZWEIFEL[i] = ZWEIFEL[j] = 0.0
+            print(f"Deck {i+1} und {j+1}: Speicherplätze getauscht", flush=True)
+    for i in range(4):
+        zweifel = ZWEIFEL[i] and now - ZWEIFEL[i] >= 0.3 and frisch[i] and L[i] > 0
+        out.append(None if zweifel else bl[PLATZ[i]])
+    return out
 def poller():
-    proc = mem = None; last = [None] * 4; hist = [[], [], [], []]
+    proc = mem = None; last = [None] * 4; hist = [[], [], [], []]; lief = [False] * 4; spur = [None] * 4; vor = 0.0      # lief/spur: lief das Deck beim letzten Blick, welcher Track lag dort
     while True:
         try:
             if mem is None:
@@ -184,9 +204,10 @@ def poller():
                 print("verbunden mit", proc[3], "PID", proc[0], flush=True)
                 with LOCK: STATE.update(connected=True, version=ver, error=None, pid=proc[0])
             now = time.time()
-            decks = []
+            decks = []; alt = PLATZ[:]; blk = zuordnen([deck_block(mem, i) for i in range(4)], STATE["decks_usb"], now)
             for i in range(4):
-                ux = usb_time(i, now); bk = deck_block(mem, i)
+                ux = usb_time(i, now); bk = blk[i]
+                if PLATZ[i] != alt[i]: hist[i].clear()
                 if i < 2: t_ms = mem.val(O["time"][i], "<i"); tid = mem.val(O["track"][i], "<i")
                 elif bk: t_ms = max(0, int(bk[0] + BO[0])); tid = 0
                 else: us = ux if ux is not None else usb_hold(i, now); t_ms = None if us is None else max(0, int((us + LAG[0]) * 1000)); tid = 0      # Decks 3/4 aus dem DDJ-Mitschnitt
@@ -195,10 +216,14 @@ def poller():
                 if ut is not None: tid = ut if ut > 0 else 0      # Erkennung über das Beatgrid geht vor
                 bar = mem.val(O["bar"][i], "<i") if i < 2 else None; beat = mem.val(O["beat"][i], "<i") if i < 2 else None
                 h = hist[i]
-                if t_ms is not None:
+                # Beim Laden springt die Position (alt -> leer -> Anfang). Das ist kein Abspielen: sonst blitzt auf dem Monitor kurz der alte Track auf.
+                if t_ms is None or t_ms < 0: h.clear()
+                elif h and not lief[i] and (tid != spur[i] or t_ms != h[-1][1] and not 0 < t_ms - h[-1][1] <= 40 + 3000 * (now - vor)): h.clear()
+                spur[i] = tid
+                if t_ms is not None and t_ms >= 0:
                     if not h or h[-1][1] != t_ms: h.append((now, t_ms))
                     while h and now - h[0][0] > 0.6: h.pop(0)
-                playing = bool(h) and now - h[-1][0] < 0.25 and len(h) > 1
+                playing = lief[i] = bool(h) and now - h[-1][0] < 0.25 and len(h) > 1
                 rate = 0.0
                 if playing and len(h) >= 2 and h[-1][0] - h[0][0] > 0.1:
                     rate = (h[-1][1] - h[0][1]) / 1000 / (h[-1][0] - h[0][0])
@@ -208,7 +233,7 @@ def poller():
                 if bk:
                     if i < 2 and playing and abs(t_ms - bk[0]) < 200: BO[0] += (t_ms - bk[0] - BO[0]) * 0.01
                     if playing: rate = bk[1]
-                d = {"time": (t_ms or 0) / 1000, "track": tid or 0, "bar": bar, "beat": beat, "playing": playing, "rate": round(rate, 4),
+                d = {"time": max(0, t_ms or 0) / 1000, "track": tid or 0, "bar": bar, "beat": beat, "playing": playing, "rate": round(rate, 4),
                      "stamp": h[-1][0] if h else now}
                 if bk: d["tempo"] = round(bk[1], 6); d["obpm"] = round(bk[2], 3); d["dur"] = bk[3] / 1000
                 if tid and tid > 0:
@@ -226,7 +251,7 @@ def poller():
                 if bpm and 20 < bpm < 400: STATE["bpm"] = round(bpm, 2)
             if all(d.get("time") == 0 and not d.get("track") for d in decks) and mem.read(mem.base, 2) is None:
                 raise OSError("Prozess weg")
-            time.sleep(0.008)
+            vor = now; time.sleep(0.008)
         except Exception as e:
             print("Leser:", e, flush=True); mem = None
             with LOCK: STATE.update(connected=False, error=str(e))
@@ -629,6 +654,7 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     ctypes.windll.user32.SetProcessDPIAware()
     for f in (sys.stdout, sys.stderr): f.reconfigure(encoding="utf-8", errors="replace")      # Titel mit Sonderzeichen dürfen nie zum Abbruch führen
+    import builtins; _p = builtins.print; builtins.print = lambda *a, **k: _p(time.strftime("%H:%M:%S"), *a, **k)      # Uhrzeit vor jede Zeile im Protokoll
     threading.Thread(target=poller, daemon=True).start()
     if "--usb" in sys.argv:
         threading.Thread(target=browse_keeper, daemon=True).start()

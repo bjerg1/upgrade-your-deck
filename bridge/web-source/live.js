@@ -4,12 +4,13 @@
 const SIDE = new URLSearchParams(location.search).get('deck') === '2' ? 1 : 0;
 document.body.classList.add('live');
 let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, zoomSeen, shape = '';
-const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null }));
+const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null, nach: 0, ldTitel: '' }));
 const post = (url, o) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
 // Track-Daten: die letzten 8 bleiben im Speicher, damit der Wechsel zwischen den Decks sofort geht
+const bild = url => { if (!url) return Promise.resolve(); const im = new Image(); im.src = url; return Promise.race([im.decode().catch(() => {}), new Promise(ok => setTimeout(ok, 300))]); };      // fetch the cover first so waveform and cover appear together
 const TC = new Map(), ver = () => '?r=' + (ST && ST.run || 0);
 function getTrack(id) {
-  if (!TC.has(id)) { TC.set(id, fetch('/track/' + id + ver()).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { if (!j || j.error || !j.pwv5) TC.delete(id); return j && !j.error ? makeTrack({ ...j, cover: j.cover ? `/cover/${id}${ver()}` : '' }) : null; })); if (TC.size > 8) TC.delete(TC.keys().next().value); }
+  if (!TC.has(id)) { TC.set(id, fetch('/track/' + id + ver()).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { if (!j || j.error || !j.pwv5) TC.delete(id); if (!j || j.error) return null; const cover = j.cover ? `/cover/${id}${ver()}` : ''; return bild(cover).then(() => makeTrack({ ...j, cover })); })); if (TC.size > 8) TC.delete(TC.keys().next().value); }
   return TC.get(id);
 }
 const MINI = new Map();
@@ -55,7 +56,7 @@ function take(st) {
     const k = D[i], p = P[i], d = st.decks[i] || {}, u = (st.decks_usb || [])[i], ld = (st.loading || [])[i] || null; p.d = d; p.ld = ld; p.u = u && u.t && st.t - u.t < 1.5 ? u : null;
     // Ladevorgang: Deck leeren und rot melden; läuft der alte Track noch, bleibt er sichtbar, bis rekordbox ihn ersetzt
     if (ld && !ld.err && !d.playing && p.ldT !== ld.t) { p.ldT = ld.t; p.track = 0; k.v = NT; }
-    const hold = ld && !ld.err && p.ldT === ld.t;
+    const hold = ld && !ld.err && p.ldT === ld.t; if (hold) { p.nach = performance.now() + 600; p.ldTitel = ld.title; }      // nach: keep the message until the new track is there (otherwise “No track” flashes)
     if (d.track !== p.tid) { p.tid = d.track; p.tr = {}; p.last = null; }
     if (Number.isFinite(d.time) && d.time !== p.last) { p.last = d.time; const q = p.u ? p.u.loop : u && u.loop && d.time > u.loop[0] - .05 && d.time < u.loop[1] + .1 ? u.loop : null; sample(p.tr, d.stamp || st.t, d.time, d.tempo || d.rate || 1, q); }
     if (d.track !== p.failed) p.failed = 0;
@@ -71,7 +72,7 @@ function take(st) {
 }
 function message(k, p) {
   const d = p.d, ld = p.ld; if (!online) return { text: 'No connection to the bridge', grey: true }; if (!ST.connected) return { text: ST.error || 'Waiting for rekordbox …', grey: true };
-  if (ld && ld.err) return { text: ld.err, sub: ld.title }; if (ld) return { text: d.playing && !(d.track > 0) ? 'Analyzing waveform …' : 'Loading track …', sub: ld.title }; if (p.loading && !k.v.W) return { text: 'Loading track …', sub: d.title };
+  if (ld && ld.err) return { text: ld.err, sub: ld.title }; if (ld) return { text: d.playing && !(d.track > 0) ? 'Analyzing waveform …' : 'Loading track …', sub: ld.title }; if (k.v === NT && (p.loading || !d.playing && performance.now() < p.nach)) return { text: 'Loading track …', sub: d.title || p.ldTitel }; if (p.loading && !k.v.W) return { text: 'Loading track …', sub: d.title };
   if (k.v.W) return null; return k.v !== NT ? { text: k.v.id >= 95e8 ? 'Analyzing waveform …' : 'No waveform' } : { text: d.playing ? 'No waveform' : 'No track' };
 }
 // Werte für das nächste Bild hochrechnen
@@ -83,7 +84,7 @@ function advance(now) {
     if (u) k.pct = u.pct; else if (d.tempo) k.pct = (d.tempo - 1) * 100; else if (k.playing && d.rate > 0) k.pct = Math.round((d.rate - 1) * 1000) / 10; else if (v === NT) k.pct = 0;
     const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp)) || 0; k.run = p.tr.run;
     if (!(lp && has)) k.loop = null; else if (!k.loop || k.loop[0] !== lp[0] || k.loop[1] !== lp[1] || k.loop[3] !== v) k.loop = [lp[0], lp[1], loopText(v, lp), v];
-    k.bpm = !has ? 0 : u ? u.bpm : (d.tempo && d.obpm || v.bpm) * r; k.range = lu.range || null; const ld = p.ld && !p.ld.err && v === NT; k.title = v.title || (ld ? p.ld.title : '') || (has || p.loading ? d.title : '') || ''; k.artist = v.artist || (has && d.artist) || ''; k.msg = message(k, p);
+    k.bpm = !has ? 0 : u ? u.bpm : (d.tempo && d.obpm || v.bpm) * r; k.range = lu.range || null; const ld = p.ld && !p.ld.err && v === NT; k.title = v.title || (ld ? p.ld.title : v === NT && performance.now() < p.nach ? p.ldTitel : '') || (has || p.loading ? d.title : '') || ''; k.artist = v.artist || (has && d.artist) || ''; k.msg = message(k, p);
   }
 }
 // Library: die Brücke schickt 12 Zeilen rund um die Markierung

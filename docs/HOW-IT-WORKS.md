@@ -60,6 +60,8 @@ The selected decks are in byte 4 of the status report on endpoint `0x07`, see `l
 
 `OFFSETS` and `BLOCK` in `rkbx_live.py` hold chains of pointers, starting at the base address of `rekordbox.exe`. The process is opened with read access only. For each deck there is a block with position (+0x60, ms), tempo as a factor (+0x70), original BPM (+0x74) and length (+0x78, ms).
 
+The four blocks are not always in deck order. The bridge compares the track length in each block with the length that the DDJ-1000 receives for each deck and swaps the blocks if needed, see `zuordnen()`.
+
 For a new version of rekordbox these addresses have to be found again.
 
 ## Loading a track safely
@@ -70,7 +72,8 @@ The goal is to never load the wrong track.
 2. Read the visible rows and the selected row.
 3. Send the missing number of steps through the virtual controller.
 4. Read again. Only when the selected row is the wanted track, send LOAD.
-5. Wait for the beatgrid to arrive at the DDJ. If it belongs to another track, show a warning.
+5. If the row is empty or does not match, read it again for a moment: rekordbox fills in long streaming lists with a delay. If the list has moved by a few rows, go to the right row. If nothing helps, open the list again and try once more.
+6. Wait for the beatgrid to arrive at the DDJ. If it belongs to another track, show a warning.
 
 ## HTTP interface
 
@@ -98,4 +101,4 @@ Part of the state for one deck:
 ## Caution
 
 - The bridge must never ask rekordbox or its database in a loop. Lookups are limited on purpose. Please keep that limit.
-- Logs and caches contain your own track names. They are listed in `.gitignore`, do not publish them.
+- Logs and caches contain your own track names. When loading fails, the bridge also saves a picture of the rekordbox window in `bridge/error-pictures/` (only on your computer, the last 20). All of this is listed in `.gitignore`, do not publish it.

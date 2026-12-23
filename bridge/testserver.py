@@ -64,7 +64,7 @@ class H(R.H):
         if k == "pos": Q[i] = float(a[1])
         if k == "loop": g = R.track_json(TR[i])["beat_ms"]; b = next(x for x, m in enumerate(g) if m / 1000 > Q[i]); LP[i] = [g[b] / 1000, g[b + int(a[1])] / 1000] if int(a[1]) else None
         if k == "usb": U4[i] = a[1] == "1"
-        if k == "ok": S.update(connected=a[0] == "1", error=None if a[0] == "1" else "rekordbox läuft nicht")
+        if k == "ok": S.update(connected=a[0] == "1", error=None if a[0] == "1" else "rekordbox is not running")
         if k == "master": S["master"] = i
         return self.send_json({"ok": 1})
 ThreadingHTTPServer(("127.0.0.1", 8799), H).serve_forever()

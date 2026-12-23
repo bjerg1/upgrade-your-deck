@@ -103,18 +103,45 @@ function build() {
   fit(); if (lib) drawLib(); if (setOpen) drawSet(); render(performance.now()); if (SRC.built) SRC.built();
 }
 const put1 = (e, h, ph) => { if (!e) return; if (e._h !== h) { e._h = h; e.innerHTML = h; } if (e._p !== ph) { e._p = ph; e.classList.toggle('ph', !!ph); } };
-// deck number field: continues the left edge of the cover, blurring outwards until only its base color is left
-const EDGE = new Map();
+// deck number field: the cover melts within its own left third and runs out to the edge without a visible seam
+// (sampling slows down to the left while the blur grows)
+const EDGE = new Map(), MELT = .34;
 function flow(r, url) {
   const no = r.no, cv = r.flow; no.classList.remove('has', 'hell'); if (!url) return;
-  if (!EDGE.has(url)) { EDGE.set(url, new Promise(ok => { const im = new Image(); im.onload = () => { try { ok(edge(im)); } catch { ok(null); } }; im.onerror = () => { EDGE.delete(url); ok(null); }; im.src = url; })); if (EDGE.size > 40) EDGE.delete(EDGE.keys().next().value); }
-  EDGE.get(url).then(e => { if (!e || r.cover._c !== url) return; cv.width = e.im.width; cv.height = e.im.height; cv.getContext('2d').putImageData(e.im, 0, 0); no.classList.add('has'); no.classList.toggle('hell', e.light); });
+  const w = no.clientWidth, h = no.clientHeight; if (!w || !h) return; const N = Math.round(96 * w / h), key = N + url;
+  if (!EDGE.has(key)) { EDGE.set(key, new Promise(ok => { const im = new Image(); im.onload = () => { try { ok(edge(im, N)); } catch { ok(null); } }; im.onerror = () => { EDGE.delete(key); ok(null); }; im.src = url; })); if (EDGE.size > 40) EDGE.delete(EDGE.keys().next().value); }
+  EDGE.get(key).then(e => { if (!e || r.cover._c !== url) return; cv.width = e.im.width; cv.height = e.im.height; cv.style.width = e.ruhig ? w + 1.5 + 'px' : w + h * MELT + 'px'; cv.getContext('2d').putImageData(e.im, 0, 0); no.classList.add('has'); no.classList.toggle('hell', e.light); });
 }
-function edge(im) {
+function edgeRuhig(im) {
   const H = 64, N = 48, s = Math.min(im.naturalWidth, im.naturalHeight), c = new OffscreenCanvas(H, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, H, H);
   const p = g.getImageData(0, 0, 2, H).data, row = [], avg = [0, 0, 0]; for (let y = 0; y < H; y++) { row.push([0, 1, 2].map(k => (p[y * 8 + k] + p[y * 8 + 4 + k]) / 2)); row[y].forEach((v, k) => { avg[k] += v / H; }); }
   const o = new ImageData(N, H); for (let x = 0; x < N; x++) { const far = 1 - x / (N - 1), R = Math.round(far * 22), m = far * .55; for (let y = 0; y < H; y++) { const v = [0, 0, 0]; let n = 0; for (let i = Math.max(0, y - R); i <= Math.min(H - 1, y + R); i++) { const w = R + 1 - Math.abs(i - y); n += w; for (let k = 0; k < 3; k++) v[k] += row[i][k] * w; } const q = (y * N + x) * 4; for (let k = 0; k < 3; k++) o.data[q + k] = v[k] / n * (1 - m) + avg[k] * m; o.data[q + 3] = 255; } }
   return { im: o, light: avg[0] * .3 + avg[1] * .59 + avg[2] * .11 > 140 };
+}
+function edge(im, N) {
+  const H = 96, A = Math.round(H * MELT), K = A * .92, W = N + A, s = Math.min(im.naturalWidth, im.naturalHeight), c = new OffscreenCanvas(H, H), g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high'; g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, H, H);
+  const p = g.getImageData(0, 0, H, H).data;
+  // clear shape on a plain background (round logo, single color): at least three smooth corners of the same color, then only continue the background and leave the cover alone
+  const ecken = [[2, 2], [H - 12, 2], [2, H - 12], [H - 12, H - 12]].map(([x0, y0]) => { const m = [0, 0, 0]; let q = 0; for (let y = y0; y < y0 + 10; y++) for (let x = x0; x < x0 + 10; x++) for (let k = 0; k < 3; k++) { const v = p[(y * H + x) * 4 + k]; m[k] += v / 100; q += v * v / 300; } return { m, s: Math.sqrt(Math.max(0, q - (m[0] ** 2 + m[1] ** 2 + m[2] ** 2) / 3)) }; });
+  const L = [], med = [0, 1, 2].map(k => { const q = []; for (let y = 0; y < H; y++) q.push((p[y * H * 4 + k] + p[(y * H + 1) * 4 + k]) / 2); L.push(q); return [...q].sort((a, b) => a - b)[H >> 1]; });
+  let same = 0; for (let y = 0; y < H; y++) if (Math.hypot(L[0][y] - med[0], L[1][y] - med[1], L[2][y] - med[2]) < 34) same++;      // or the whole left edge is one color
+  const glatt = ecken.filter(c => c.s < 14); if (same > H * .92 || glatt.some(c => glatt.filter(b => Math.hypot(...b.m.map((v, k) => v - c.m[k])) < 30).length > 2)) return Object.assign(edgeRuhig(im), { ruhig: true });
+  const o = new ImageData(W, H), col = new Float32Array(H * 3), soft = t => t * t * (3 - 2 * t); let lum = 0, cnt = 0;
+  for (let x = 0; x < W; x++) {
+    const d = W - x - .5, t = d / W, sx = Math.max(0, A - K * (1 - Math.exp(-d / K)) - .5), x0 = Math.floor(sx), f = sx - x0, x1 = Math.min(H - 1, x0 + 1), R = 26 * t ** 1.5, alpha = Math.min(1, soft(Math.min(1, d / (A * .45))));
+    for (let y = 0; y < H; y++) for (let k = 0; k < 3; k++) col[y * 3 + k] = p[(y * H + x0) * 4 + k] * (1 - f) + p[(y * H + x1) * 4 + k] * f;
+    const n = Math.ceil(R * 2), sig = Math.max(.01, R * R * .5);
+    for (let y = 0; y < H; y++) {
+      const v = [0, 0, 0]; let sum = 0;
+      for (let i = -n; i <= n; i++) { let j = y + i; j = j < 0 ? -j : j >= H ? 2 * H - 2 - j : j; j = Math.max(0, Math.min(H - 1, j)); const w = Math.exp(-i * i / sig / 2); sum += w; v[0] += col[j * 3] * w; v[1] += col[j * 3 + 1] * w; v[2] += col[j * 3 + 2] * w; }
+      const q = (y * W + x) * 4, z = Math.random() - .5; for (let k = 0; k < 3; k++) o.data[q + k] = v[k] / sum + z;      // z: fine noise against banding
+      o.data[q + 3] = alpha * 255; if (x < N && y > H * .25 && y < H * .75) { lum += o.data[q] * .3 + o.data[q + 1] * .59 + o.data[q + 2] * .11; cnt++; }
+    }
+  }
+  lum /= cnt; const light = lum > 150, dim = light ? 0 : Math.max(0, 1 - 80 / lum);      // medium brightness: darken to the left so the white digit stays readable
+  if (dim) for (let x = 0; x < W; x++) { const u = 1 - dim * soft(Math.min(1, Math.max(0, (W - x - A * .6) / N))); for (let y = 0; y < H; y++) for (let k = 0; k < 3; k++) o.data[(y * W + x) * 4 + k] *= u; }
+  return { im: o, light };
 }
 // texts of a deck; only writes what changed, so it can run every frame
 function texts(r) {
@@ -243,7 +270,7 @@ function sync(cv, top, bot, mini) {
 const ICON = { usb: '<rect x="7" y="9" width="12" height="15" rx="2"/><path d="M9.5 9V3h7v6M12 5.5v1M14 5.5v1"/>', cloud: '<path d="M8 20a5 5 0 0 1 .5-10 6.5 6.5 0 0 1 12 2A4 4 0 0 1 20 20z"/>', list: '<path d="M4 7h12M4 13h12M4 19h7M19.5 10v9"/><circle cx="17" cy="19.5" r="2.5"/>', folder: '<path d="M3 21V5h7l3 3h10v13z"/>', gear: '<circle cx="13" cy="13" r="3.5"/><path d="M13 3v3.5M13 19.5V23M3 13h3.5M19.5 13H23M6 6l2.4 2.4M17.600 17.600 20 20M20 6l-2.400 2.400M8.400 17.600 6 20"/>', box: '<rect x="3" y="5" width="20" height="16" rx="2"/><path d="M3 10h20M9 14h8"/>' };
 const icon = n => svg(26, 26, ICON[n] || ICON.list, 2).replace('width="26" height="26"', 'width="30" height="30"');
 // keep images in memory so nothing flickers while scrolling
-const IMG = new Map(); function image(slot, url, cls) { const id = slot + url; let im = IMG.get(id); if (!im) { im = new Image(); im.alt = ''; im.src = url; im.onerror = () => { im.style.visibility = 'hidden'; }; IMG.set(id, im); if (IMG.size > 300) IMG.delete(IMG.keys().next().value); } im.className = cls; return im; }
+const IMG = new Map(); function image(slot, url, cls) { const id = slot + url; let im = IMG.get(id); if (!im) { im = new Image(); im.alt = ''; im.src = url; im.onerror = () => { im.style.visibility = 'hidden'; }; IMG.set(id, im); if (IMG.size > 300) IMG.delete(IMG.keys().next().value); } if (im.isConnected) im = im.cloneNode(); im.className = cls; return im; }
 let libTop = 0;
 function drawLib() {
   const el = $('.lib'); if (!el) return;
