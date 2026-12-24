@@ -78,7 +78,7 @@ This is a hobby project. I read everything, but I cannot promise support.
 
 ## Good to know
 
-Independent project, not affiliated with or endorsed by AlphaTheta or Pioneer DJ. rekordbox, DDJ and CDJ are trademarks of their owners. No code, firmware or music from other companies is included. The way the player talks to the DDJ-1000 was worked out from recordings of the USB traffic.
+Independent project, not affiliated with or endorsed by AlphaTheta or Pioneer DJ. rekordbox, DDJ and CDJ are trademarks of their owners. No code or firmware from AlphaTheta or Pioneer DJ is included, and no music. The way the player talks to the DDJ-1000 was worked out from recordings of the USB traffic.
 
 You use it at your own risk. Keep a backup of your music and your rekordbox library.
 
