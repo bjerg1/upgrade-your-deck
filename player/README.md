@@ -32,15 +32,17 @@ The player never writes to your stick. Hot cues you set are gone when you quit.
 - Play, cue, tempo, scratching, nudging and backspins
 - Trim, EQ and channel faders
 - Beat Sync and tempo range
+- Slip Reverse
+- Beat FX. How they sound and which steps they offer is estimated, not compared with rekordbox.
 - Pictures on the jog displays
 - Deck screens on two monitors, including layouts for two and four decks
 
 **Built, but only checked by automatic tests or not confirmed on the controller yet**
 
-- Loops, beat loops, beat jump, quantize, slip, reverse and slip reverse
+- Loops, beat loops, beat jump, quantize, slip and reverse
 - Hot cues, track search, crossfader and headphone cue
 - Master Tempo, Key Sync and Key Reset
-- 14 Beat FX and 4 Color FX. They run, but how they sound and which steps they offer is estimated, not compared with rekordbox.
+- 4 Color FX. How they sound is estimated, not compared with rekordbox.
 - The curve of the EQ knobs between the two ends
 - The blinking of the loop and slip lamps
 - Level meters after the fader. rekordbox shows them before the fader, you can switch this in the settings.
