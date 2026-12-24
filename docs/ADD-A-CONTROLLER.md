@@ -1,44 +1,74 @@
 # Add your controller
 
-The player supports the DDJ-1000 only. You can help with another one in two ways: by testing, or by writing the code.
+Only the DDJ-1000 works today. The buttons, knobs and lamps of a controller are now described in a simple text file, so you can add your own model **without writing code**.
 
-## You own the controller, but you do not write code
+> **New and untested.** Nobody has tried this with another controller yet. It is not part of beta 2, it comes with the next beta. Until then you have to [build the player yourself](../player/README.md).
 
-[Open an issue](../../../issues/new/choose) and choose **Controller**. These answers help the most:
+## Can my controller work?
 
-1. Which model is it?
-2. Does it need its own driver on Windows, or does it work as soon as you plug it in?
-3. Has the manufacturer published a list of its MIDI messages? A link is enough.
-4. Does it have displays in the jog wheels?
-5. Would you test early versions at home?
+It needs:
 
-## You write code
+- **MIDI:** its buttons, knobs and jog wheels send MIDI messages. Most DJ controllers do.
+- **An ASIO driver on Windows** with at least four outputs that runs at 44.1 kHz. Sound without ASIO is still missing. If your controller has no such driver, it has to wait for that.
 
-The decks, the mixer, the effects, the library and the screens do not know which controller is connected. You only need to adapt these parts:
+The brand does not matter. Two or four decks are both fine.
 
-1. **Buttons, knobs and faders:** which MIDI message does what
-2. **Jog wheels:** position and touch
-3. **Sound output:** master and headphones
-4. **Lamps and displays:** optional, you can play without them
+## What do I get?
 
-[This list](../player/docs/other-controllers.md) names the files and functions for each part.
+| | |
+|---|---|
+| **Deck screens and library** | The same as on the DDJ-1000. They run on your monitors and do not depend on the controller |
+| **Beat FX, Color FX, EQ, Master Tempo** | The player calculates them. No effects section? Put them on pads or other buttons |
+| **Button lights and level meters** | Yes, if they react to MIDI. Colors differ between models |
+| **Displays in the jog wheels** | No. Each model needs its own code for that |
 
-### A good order
+Only the basics are required: play, cue, tempo, a fader and a way to load tracks. Everything else can follow later.
 
-1. Get sound on the master and headphone outputs.
-2. Play, cue, tempo and faders on one deck.
-3. Jog wheels, then the second deck.
-4. Library and loading.
-5. Lamps, and displays if there are any.
+## Make a file for your controller
 
-A pull request with only the first two steps is already useful.
+1. Close all other DJ programs. Open a terminal in the player folder and run:
 
-### Find out what the controller sends
+   ```
+   .\player.exe --midi-monitor
+   ```
 
-Many manufacturers publish a list of MIDI messages. If there is none, a MIDI monitor shows the messages while you press the buttons. The [Mixxx mappings](https://github.com/mixxxdj/mixxx/tree/main/res/controllers) are a good source to compare with. Please respect their license if you want to use code from there.
+   Press a button or turn a knob, and you see what your controller sends. The monitor only listens and sends nothing to the controller.
 
-Do not include firmware, drivers or code from manufacturers in a pull request.
+2. Copy `controllers\_template.txt` and give it the name of your controller, without the `_`. Write one line for each button or knob:
 
-## State of the code
+   ```
+   # message  number  action  deck
+   90         0B      play    1
+   ```
 
-The DDJ-1000 is still written directly into the code. There is no mapping file yet that you can simply exchange. The first person who adds a second controller will help to shape how that works, so please open an issue before you start.
+3. Check the file. Mistakes are shown with line number and reason:
+
+   ```
+   .\player.exe --check-controllers
+   ```
+
+4. Start the player with `Start.cmd` and try it at home. Keep the volume low at first.
+
+All actions and lamps are explained in the [full guide](../player/docs/other-controllers.md). The [file for the DDJ-1000](../player/controllers/ddj-1000.txt) is a complete example.
+
+**A good order:** play, cue, tempo and fader on one deck, then loading, the jog wheels and the second deck. Lamps come last.
+
+## Share it
+
+Send your file as a pull request, or [open an issue](../../../issues/new/choose), choose **Controller** and paste it there. An unfinished file helps too. Please write what works and what does not.
+
+Please only send what you found out yourself. Do not include firmware, drivers or code from manufacturers, and do not copy mappings from other projects unless their license allows it.
+
+## No time for a file?
+
+[Open an issue](../../../issues/new/choose) and tell me your model. It also helps to know if you would test early versions at home.
+
+## You write code?
+
+These parts are still open and would help many controllers at once:
+
+- **Sound without ASIO** (WASAPI)
+- Jog wheels that use pitch bend messages or send their position
+- Displays in the jog wheels of other models
+
+The [full list](../player/docs/other-controllers.md#still-open) is in the player folder. Please open an issue before you start with something bigger.

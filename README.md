@@ -70,7 +70,7 @@ It plays MP3, WAV, AIFF and FLAC. The [full list](player/README.md#what-works) i
 | | |
 |---|---|
 | **DDJ-1000 on Windows** | ✅ Yes |
-| **DDJ-GRV6, DDJ-FLX4, DDJ-SX3 or any other controller** | ❌ Not yet. Each model has to be adapted and tested by someone who owns one. [Help add yours](docs/ADD-A-CONTROLLER.md) |
+| **DDJ-GRV6, DDJ-FLX4, DDJ-SX3 or any other controller** | ❌ Not yet. Each model needs a small text file and someone who owns it to test it. You do not have to write code. [Help add yours](docs/ADD-A-CONTROLLER.md) |
 | **Mac** | ❌ Not yet. The player is written for Windows. The sound engine could move to a Mac, but the connection to the controller has to be written for it |
 | **Linux, Raspberry Pi, mini PC** | 🟡 A mini PC with Windows should work, but nobody has tested it. Linux and Raspberry Pi are planned |
 | **Without extra screens** | ✅ Yes. The decks open in a window on your main screen |
