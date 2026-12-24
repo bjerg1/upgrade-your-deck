@@ -7,6 +7,9 @@ class FxControl {
 public:
     explicit FxControl(Mixer& m);
     void select(int raste);                     // 0..13
+    void next(int step) { select((sel_ + step + 14) % 14); }
+    void toggle() { on(!on_); }
+    void level_step(int s) { level(clampv(mix_.fx.level + s * 0.1f, 0.f, 1.f)); }
     void target(int t);                         // 0..3 Kanal, 4 Master, sonst keins (MIC, Sampler)
     void on(bool v) { on_ = v; apply(); }
     void beat(int step);                        // -1 oder +1

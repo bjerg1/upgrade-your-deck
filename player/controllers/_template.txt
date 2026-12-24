@@ -1,0 +1,47 @@
+# TEMPLATE for your own controller. It belongs to no real device and nothing in it has been tested.
+# Copy it to a new name without the _ at the beginning, for example my-controller.txt.
+# How to find the values: docs/other-controllers.md. Check the finished file with: player.exe --check-controllers
+# Messages and lamp values are hexadecimal, everything else is decimal. Text after # is a comment.
+
+[device]
+# name      = My controller
+# midi      = ...               # part of the MIDI name, shown by player.exe --midi-monitor
+# audio     = ...               # part of the name of the ASIO driver, shown there too
+# outputs   = 1 2 3 4           # master left, right, headphones left, right
+# jog-steps = ...               # steps the jog wheel sends in one full turn
+
+[controls]
+# Replace the dots with what player.exe --midi-monitor shows, and remove the # in front of the line.
+# message  number  action       deck  value
+
+# ..       ..      play         1
+# ..       ..      cue          1
+# ..       ..+20   tempo        1               # knob with two messages
+# ..       ..      fader        1               # knob with one message
+# ..       ..      trim         1
+# ..       ..      high         1
+# ..       ..      mid          1
+# ..       ..      low          1
+# ..       ..      headphones   1
+# ..       ..      sync         1
+# ..       ..      hot-cue      1     1
+# ..       ..      crossfader
+# ..       ..      browse-turn
+# ..       ..      browse-press
+# ..       ..      load         1
+
+# Jog wheel. back-3F: 41 is one step forwards and 3F one step backwards. Other ways are in the documentation.
+# ..       ..      jog-turn     1     back-3F
+# ..       ..      jog-touch    1
+
+# Beat FX on pads, here with SHIFT as a separate button
+# ..       ..      shift
+# shift .. ..      fx-toggle
+# shift .. ..      fx-next            1
+# shift .. ..      fx-beat            1
+
+[lamps]
+# message  number  lamp         deck  value
+# ..       ..      play         1
+# ..       ..      cue          1
+# ..       ..      hot-cue      1     1     on=7F  off=00

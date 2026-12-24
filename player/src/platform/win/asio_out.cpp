@@ -109,10 +109,10 @@ extern "C" void asio_list(void)
     CoInitialize(NULL);
     for (int i = 0; i < 32; i++) names[i] = store[i];
     long n = drivers()->getDriverNames(names, 32);
-    for (long i = 0; i < n; i++) printf("asio %ld: %s\n", i, names[i]);
+    for (long i = 0; i < n; i++) printf("# audio = %s\n", names[i]);
 }
 
-extern "C" int asio_open(const char *part, int first_ch, int nch, AsioRender render, float *rate, int *block,
+extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender render, float *rate, int *block,
                          char *name_out, int name_len)
 {
     char *names[32];
@@ -141,7 +141,9 @@ extern "C" int asio_open(const char *part, int first_ch, int nch, AsioRender ren
     if (sr != 44100.0 && ASIOCanSampleRate(44100.0) == ASE_OK && ASIOSetSampleRate(44100.0) == ASE_OK) sr = 44100.0;
     fprintf(stderr, "[asio] %s: %ld in / %ld out, buffer %ld (min %ld max %ld), %.0f Hz\n", names[found], nin,
             noutdev, pref, mn, mx, sr);
-    if (first_ch + nch > noutdev || nch > MAXCH) {
+    int top = nch;
+    for (int c = 0; c < nch && c < MAXCH; c++) if (chs[c] + 1 > top) top = chs[c] + 1;
+    if (top > noutdev || nch > MAXCH) {
         fprintf(stderr, "[asio] the driver has only %ld outputs\n", noutdev);
         ASIOExit();
         return -1;
@@ -150,7 +152,7 @@ extern "C" int asio_open(const char *part, int first_ch, int nch, AsioRender ren
     blk = (int)pref;
     for (int c = 0; c < nch; c++) {
         bufs[c].isInput = ASIOFalse;
-        bufs[c].channelNum = first_ch + c;
+        bufs[c].channelNum = chs[c];
         bufs[c].buffers[0] = bufs[c].buffers[1] = NULL;
     }
     cbs.bufferSwitch = buffer_switch;
@@ -165,7 +167,7 @@ extern "C" int asio_open(const char *part, int first_ch, int nch, AsioRender ren
     for (int c = 0; c < nch; c++) {
         ASIOChannelInfo ci;
         memset(&ci, 0, sizeof(ci));
-        ci.channel = first_ch + c;
+        ci.channel = chs[c];
         ci.isInput = ASIOFalse;
         ASIOGetChannelInfo(&ci);
         stype[c] = ci.type;

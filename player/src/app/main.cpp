@@ -1,4 +1,4 @@
-// Startpunkt unter Windows: verbindet den Player mit DDJ-1000, ASIO und den Monitoren.
+// Startpunkt unter Windows: verbindet den Player mit Controller, ASIO und den Monitoren.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winioctl.h>
@@ -63,6 +63,25 @@ static std::string exe_dir()
     GetModuleFileNameW(nullptr, b, MAX_PATH);
     return fs::path(b).parent_path().u8string();
 }
+// Zeigt, was angeschlossene Controller schicken, in der Schreibweise der Controller-Dateien. Sendet nichts, auch keine Freischaltung.
+static int midi_monitor(const std::string& part)
+{
+    static std::mutex m;
+    static MidiMonitor mon;
+    auto put = [](const std::string& s) { if (!s.empty()) { fputs(s.c_str(), stdout); fflush(stdout); } };
+    printf("# Shows the messages of your controller the way a controller file needs them. Nothing is sent. Ctrl+C quits.\n\n[device]\n");
+    asio_list();
+    if (!midi_listen(part, [&](uint8_t a, uint8_t b, uint8_t c) { std::lock_guard<std::mutex> l(m); put(mon.midi(a, b, c, now_s())); },
+                     [&](int n) { std::lock_guard<std::mutex> l(m); put("            # system message, " + std::to_string(n) + " bytes, cannot be used in the file\n"); })) {
+        printf("# No free MIDI input%s found. Is the controller connected and every other DJ program closed?\n", part.empty() ? "" : (" with \"" + part + "\" in its name").c_str());
+        return 1;
+    }
+    printf("\n# Now press one button or turn one knob at a time.\n[controls]\n");
+    fflush(stdout);
+    while (!g_quit) { { std::lock_guard<std::mutex> l(m); put(mon.flush(now_s())); } Sleep(50); }
+    midi_listen_end();
+    return 0;
+}
 static Bytes unhex(const std::string& s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b.push_back((uint8_t)strtoul(s.substr(i, 2).c_str(), nullptr, 16)); return b; }
 
 int main(int argc, char** argv)
@@ -70,9 +89,9 @@ int main(int argc, char** argv)
     // Im ZIP liegt web neben player.exe, im Quellordner zwei Ebenen darüber (build/Release)
     std::string root = exe_dir();
     { std::error_code e; if (!fs::exists(upath(root + "/web"), e)) root += "/../.."; }
-    std::string stick, web = root + "/web", data = root + "/data", joglog;
+    std::string stick, web = root + "/web", data = root + "/data", joglog, only;
     int port = 8790;
-    bool dry = false, stick_ro = false;
+    bool dry = false, stick_ro = false, check = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
         if (a == "--no-ddj") dry = true;
@@ -81,10 +100,28 @@ int main(int argc, char** argv)
         else if (a == "--port") { port = atoi(v.c_str()); i++; }
         else if (a == "--web") { web = v; i++; }
         else if (a == "--data") { data = v; i++; }
+        else if (a == "--controller") { only = v; i++; }
+        else if (a == "--check-controllers") check = true;
+        else if (a == "--midi-monitor") { SetConsoleCtrlHandler([](DWORD) -> BOOL { g_quit = true; Sleep(500); return TRUE; }, TRUE); return midi_monitor(v); }
         else if (a == "--jog-log") { joglog = v; i++; }
-        else { printf("Options: --stick D:  --port 8790  --stick-read-only  --no-ddj  --web FOLDER  --data FOLDER\n"); return a == "--help" ? 0 : 2; }
+        else { printf("Options: --stick D:  --port 8790  --stick-read-only  --no-ddj  --web FOLDER  --data FOLDER\n         --controller FILE  --check-controllers  --midi-monitor [PART OF THE NAME]\n"); return a == "--help" ? 0 : 2; }
     }
     SetConsoleOutputCP(CP_UTF8);
+    // Je Controller eine Datei. Was fehlerhaft ist, wird mit Zeile und Grund gemeldet und ausgelassen.
+    const fs::path folder = fs::absolute(upath(web)).parent_path() / "controllers";
+    std::vector<Mapping> maps;
+    std::vector<std::string> map_err;
+    for (auto& f : only.empty() ? Mapping::files(folder) : std::vector<fs::path>{upath(only)}) {
+        const size_t n = map_err.size();
+        Mapping m = Mapping::load(f, map_err);
+        if (map_err.size() == n) maps.push_back(std::move(m));
+    }
+    if (check) {
+        for (auto& e : map_err) printf("%s\n", e.c_str());
+        for (auto& m : maps) printf("%s: OK, %s, %d controls, %d lamps\n", m.file.c_str(), m.name.c_str(), m.controls(), (int)m.lamps.size()), printf("%s%s", m.needed().empty() ? "" : ("  still needed: " + m.needed() + "\n").c_str(), m.missing().empty() ? "" : ("  runs without: " + m.missing() + "\n").c_str());
+        if (maps.empty() && map_err.empty()) printf("No controller files found in %s\n", folder.u8string().c_str());
+        return map_err.empty() && !maps.empty() ? 0 : 1;
+    }
     SetConsoleCtrlHandler(on_ctrl, TRUE);
     std::error_code ec;
     fs::create_directories(upath(data), ec);
@@ -120,11 +157,20 @@ int main(int argc, char** argv)
         pl.backup_dir = data + b;
         say("Saving hot cues to the stick is on, originals go to data" + std::string(b));
     }
+    for (size_t i = 0; i < map_err.size(); i++) { if (i < 20) say("Controller file " + map_err[i]); else { say("and " + std::to_string(map_err.size() - i) + " more"); break; } }
+    const Mapping* dev = nullptr;               // der angeschlossene Controller; steht fest, bevor MIDI und HID laufen
     Control ctl(pl);
     JogOut jogs(pl);
     Handshake hs([](const uint8_t* m, int n) { ddj_sysex(m, n); });
     FxScreen fxs([&](const uint8_t* m, int n) { if (!dry) ddj_sysex(m, n); });
     Leds leds([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
+    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); };
+    auto lacks = [&](const Mapping& m) {
+        if (std::string s = m.needed(); !s.empty()) say(m.name + ": the controller file still needs " + s);
+        if (std::string s = m.missing(); !s.empty()) say(m.name + " runs without: " + s);
+    };
+    if (dry) for (auto& m : maps) if (!dev && (!only.empty() || m.name == "DDJ-1000")) { use(m); lacks(m); }
+    auto ready = [&] { return dry || (pl.ddj_ok && (!dev->unlock || hs.unlocked())); };
     std::mutex sim_m;
     std::atomic<long> reports{0}, jog_err{0};
     std::atomic<bool> jog_reset{false};
@@ -177,7 +223,7 @@ int main(int argc, char** argv)
         double pace = now_s();
         while (!g_quit) {
             Report r;
-            if (!(dry || (pl.ddj_ok && hs.unlocked()))) { Sleep(20); jogs.reset(); continue; }
+            if (!ready() || !dev || !dev->jog_displays) { Sleep(20); jogs.reset(); continue; }
             if (jog_reset.exchange(false)) jogs.reset();
             if (!jogs.next(now_s(), r)) { Sleep(1); continue; }
             if (dry) {
@@ -225,15 +271,28 @@ int main(int argc, char** argv)
         if (!dry && !audio && now >= next_try) {
             next_try = now + 3;
             std::string err;
-            DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* m, int n) { hs.sysex(m, n); }, [&](const uint8_t* r, int n, double t) { ctl.hid(r, n, t); }};
+            DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* m, int n) { if (dev->unlock) hs.sysex(m, n); }, [&](const uint8_t* r, int n, double t) { ctl.hid(r, n, t); }};
             float rate = 0;
             int blk = 0;
-            if (!pl.ddj_ok && ddj_open(h, err)) { pl.ddj_ok = true; hs.reset(); say("DDJ-1000 connected"); }
+            if (!pl.ddj_ok) {
+                const Mapping* found = nullptr;                 // passen mehrere, zählt der genauere Name
+                std::string names;
+                for (auto& m : maps) {
+                    names += (names.empty() ? "" : ", ") + m.name;
+                    if (ddj_present(m.midi) && (!found || m.midi.size() > found->midi.size())) found = &m;
+                }
+                if (!found) err = maps.empty() ? "No usable controller file, see data\\player.log" : names + " not found";
+                else {
+                    use(*found);
+                    const bool hid = found->jog_hid || found->jog_displays;
+                    if (ddj_open({found->name, found->midi, hid ? found->vid : 0, found->pid}, h, err)) { pl.ddj_ok = true; hs.reset(); say(found->name + " connected (" + found->file + ")"); lacks(*found); }
+                }
+            }
             if (pl.ddj_ok) {
                 char name[80] = "";
-                if (asio_open("DDJ-1000", 0, 4, render, &rate, &blk, name, sizeof name)) err = "DDJ-1000 ASIO driver not found";
-                else if (rate != g_rate) { asio_close(); err = "The DDJ-1000 is not running at 44.1 kHz"; }
-                else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the DDJ-1000"; }
+                if (asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = dev->audio + " ASIO driver not found";
+                else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
+                else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
                 else { audio = true; say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
             }
             { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
@@ -241,25 +300,26 @@ int main(int argc, char** argv)
             last_err = err;
         }
         if (pl.ddj_ok && !dry) {
-            hs.tick(now);
-            if (hs.unlocked() && !had_lock) { had_lock = true; leds.reset(); say("Jog displays unlocked"); }
+            if (dev->unlock) hs.tick(now);
+            if (ready() && !had_lock) { had_lock = true; leds.reset(); if (dev->unlock) say("Jog displays unlocked"); }
         }
         pl.tick(now);
-        DeckLeds dl[4];
+        DeckLeds dl[DECKS + 2];                 // die letzten beiden: das links und das rechts gewählte Deck
         for (int i = 0; i < 4; i++) {
             Deck& k = *pl.deck[i];
             DeckView v = pl.view(i);
-            dl[i].loaded = k.loaded; dl[i].playing = k.playing; dl[i].at_cue = k.at_cue; dl[i].hp = pl.mix.par.cue[i] != 0;
+            dl[i].shown = pl.layer(i & 1) == i; dl[i].loaded = k.loaded; dl[i].playing = k.playing; dl[i].at_cue = k.at_cue; dl[i].hp = pl.mix.par.cue[i] != 0;
             dl[i].loop = k.loop_on; dl[i].loop_beats = pl.loop_beats(i); dl[i].slip = k.slip; dl[i].slipping = k.slipping; dl[i].quantize = k.quantize; dl[i].vinyl = k.vinyl; dl[i].reverse = k.reverse;
             dl[i].sync = pl.synced(i); dl[i].master = pl.master() == i && k.playing; dl[i].master_tempo = k.master_tempo; dl[i].key_sync = pl.key_synced(i);
             dl[i].level = pl.mix.met.ch[i].exchange(0);
             for (int h = 0; h < 8; h++) dl[i].pad[h] = k.loaded && k.hot[h] >= 0 ? v.color[h] : 0;
         }
-        if (dry || hs.unlocked()) {
+        for (int s = 0; s < 2; s++) dl[DECKS + s] = dl[pl.layer(s)];
+        if (ready()) {
             FxLeds fl;
             fl.on = pl.fx.is_on(); fl.autobpm = pl.fx.manual() == 0;
             leds.update(now, dl, fl);
-            fxs.update(now, pl.fx.name(), pl.fx.value(), pl.fx_bpm(now));
+            if (dev && dev->fx_display) fxs.update(now, pl.fx.name(), pl.fx.value(), pl.fx_bpm(now));
         }
         if (now >= next_log) {                  // Aussetzer sofort sichtbar machen, sonst alle 5 Minuten ein Lebenszeichen
             bool bad = g_asio.late != l_late || g_asio.over != l_over;

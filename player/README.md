@@ -2,7 +2,7 @@
 
 A DJ player for the Pioneer DDJ-1000 that works without rekordbox running. It reads a USB stick exported from rekordbox, plays through the sound card of the DDJ-1000 and draws on the displays in the jog wheels. The decks and the library are shown on two small monitors, on one screen or in a window.
 
-**This is a beta.** One person has used it on one DDJ-1000 and one Windows 11 computer. Please do not rely on it at a gig yet. No other controller works so far.
+**This is a beta.** One person has used it on one DDJ-1000 and one Windows 11 computer. Please do not rely on it at a gig yet. No other controller has been used so far.
 
 ## Start
 
@@ -60,6 +60,8 @@ Your rekordbox collection never changes. Exporting a track again replaces its ho
 - Key Sync and Key Reset
 - 4 Color FX. How they sound is estimated, not compared with rekordbox.
 - The curve of the EQ knobs between the two ends
+- The controls of the DDJ-1000 now come from a text file (`controllers\ddj-1000.txt`). With the same input, the player does the same as before, but this version has not been played on the controller yet.
+- Files for other controllers. See [how to write one](docs/other-controllers.md). None has been tried with a real device.
 - The blinking of the loop and slip lamps
 - Saving hot cues to the stick (off by default, see above). On copies, the files of 177 tracks came out identical to those of rekordbox.
 - Playing for several hours without a break
@@ -70,7 +72,8 @@ Your rekordbox collection never changes. Exporting a track again replaces its ho
 - Pad FX, Key Shift on the pads, sampler, recording, microphone effects
 - Hot cues in `exportLibrary.db`, the newer library that rekordbox also puts on the stick. Devices that only read that one will not show new hot cues, even with saving switched on.
 - Analysing new tracks. They have to come from a rekordbox export.
-- macOS, Linux and any other controller
+- Sound without an ASIO driver (WASAPI)
+- macOS and Linux
 
 Supported files: MP3, WAV, AIFF and FLAC.
 
@@ -84,6 +87,7 @@ Tests that need no controller (their output is in German):
 build\Release\pruefen.exe kern                 decks, timing, tempo and sound
 build\Release\pruefen.exe stick D:             decodes every track on the stick and compares it with its waveform
 build\Release\pruefen.exe hotcues D: WORKFOLDER   writes hot cues into copies of the analysis files
+build\Release\pruefen.exe belegung WORKFOLDER     controller files and the MIDI monitor
 node tests\oberflaeche.mjs D: WORKFOLDER       the whole player with an invisible Chrome
 ```
 
@@ -91,7 +95,7 @@ node tests\oberflaeche.mjs D: WORKFOLDER       the whole player with an invisibl
 
 - [How it is built](docs/architecture.md)
 - [What the DDJ-1000 sends and expects over USB](docs/ddj-1000.md)
-- [Which files another controller would need](docs/other-controllers.md)
+- [Writing a file for another controller](docs/other-controllers.md)
 
 ## License
 

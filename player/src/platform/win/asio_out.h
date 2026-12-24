@@ -1,4 +1,4 @@
-/* ASIO-Ausgabe. DDJ-1000: 1/2 Master, 3/4 Kopfhörer, 44,1 kHz, 256 Frames. */
+/* ASIO-Ausgabe, 44,1 kHz. */
 #pragma once
 #ifdef __cplusplus
 extern "C" {
@@ -7,10 +7,11 @@ extern "C" {
 /* fills nframes x nch interleaved floats */
 typedef void (*AsioRender)(float *out, int nch, int nframes);
 
+/* prints the names of all installed drivers, opens none */
 void asio_list(void);
-/* opens the first driver whose name contains name_part, nch outputs from
- * first_ch; returns 0 and the rate / block size it runs at */
-int asio_open(const char *name_part, int first_ch, int nch, AsioRender render, float *rate, int *block,
+/* opens the first driver whose name contains name_part and nch of its outputs
+ * (chs, from 0); returns 0 and the rate / block size it runs at */
+int asio_open(const char *name_part, const int *chs, int nch, AsioRender render, float *rate, int *block,
               char *name_out, int name_len);
 int asio_start(void);
 typedef struct { volatile long blocks, late, over; volatile double load, load_max, gap_max; } AsioStat;

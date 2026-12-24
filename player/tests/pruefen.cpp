@@ -14,6 +14,7 @@
 #include "ddj/handshake.h"
 #include "ddj/jogscreen.h"
 #include "ddj/leds.h"
+#include "app/control.h"
 #include "ddj/fxscreen.h"
 #include "app/beatfx_ctl.h"
 #include "library/library.h"
@@ -506,6 +507,9 @@ static void test_fx()
     {
         std::map<int, int> L; std::map<int, std::set<int>> all;
         Leds leds([&](uint8_t s, uint8_t n, uint8_t v) { L[s << 8 | n] = v; all[s << 8 | n].insert(v); });
+        std::vector<std::string> err;
+        const Mapping mp = Mapping::load(upath(CONTROLLERS "/ddj-1000.txt"), err);
+        leds.use(mp.lamps, mp.scale);
         DeckLeds d[4];
         for (auto& k : d) k.quantize = k.vinyl = k.master_tempo = true;
         d[1].loaded = true; d[2].loaded = d[2].playing = d[2].master = true;
@@ -525,6 +529,114 @@ static void test_fx()
         auto meter = [&](float v) { d[0].level = v; leds.update(4, d); return L[0xB002]; };
         const int stumm = meter(0), laut = meter(1), rot = meter(2.8184f);
         check(stumm == 0 && laut == 94 && rot == 116 && meter(8) == 127, "Pegel-LEDs: lauter Track 94, Trim ganz auf 116", rot);
+    }
+}
+
+// ---- Belegung aus Dateien ----
+static void test_mapping(const std::string& data)
+{
+    puts("Controller-Dateien");
+    auto load = [](const char* f, int& n) { std::vector<std::string> e; Mapping m = Mapping::load(upath(std::string(CONTROLLERS) + "/" + f), e); n = (int)e.size(); for (auto& x : e) printf("    %s\n", x.c_str()); return m; };
+    int e1, e2;
+    Mapping ddj = load("ddj-1000.txt", e1), tpl = load("_template.txt", e2);
+    check(!e1 && ddj.controls() > 500 && ddj.lamps.size() > 400 && ddj.missing().empty() && ddj.needed().empty(), "ddj-1000.txt ohne Fehler", ddj.controls(), "Bedienungen");
+    check(e2 == 1 && !tpl.controls(), "die Vorlage enthält keine Belegung und kein Gerät");
+    const std::string HEAD = "[device]\nname = T\nmidi = T\naudio = T\njog-steps = 6480\n[controls]\n";
+    static const struct { const char *row, *want; } BAD[] = {
+        {"90 0B plya 1", "unknown action \"plya\""}, {"90 0B play", "needs a deck"}, {"90 0B play 5", "is not a deck"}, {"90 0B play 1 7", "unexpected \"7\""}, {"80 0B play 1", "write the 9x message"}, {"E0 00 tempo 1", "only 9x"},
+        {"90 GG play 1", "\"gg\" is not a number"}, {"90 0B", "expected"}, {"90-91 0B play 1-3", "3 decks do not match 2"}, {"90 00-07 hot-cue 1 1-4", "4 values do not match 8"}, {"90 00 hot-cue 1 9", "\"9\" is not"}, {"90 10 beat-loop 1 1/0", "part of a beat"},
+        {"90 00 tempo 1", "needs a knob"}, {"B0 70+20 tempo 1", "above 7F"}, {"90 05-01 play 1", "runs backwards"}, {"90 01 play 1\n90 01 cue 1", "already used in line 7"}, {"[lamp]", "unknown section"}, {"[device]\nusb = 12", "expected two numbers"},
+        {"[device]\nunlock = magic", "there is no code for \"magic\""}, {"[device]\nlevel-scale = 0:10 -3:20", "have to rise"}, {"B0 00+20 tempo 1 back-7F", "one message"}, {"90 01 switch-deck 1", "needs left or right"}, {"90 01 show-deck left", "needs a deck from 1 to 4"}, {"[lamps]\n90 01 always", "needs a value"}, {"[lamps]\n90 01 play 1\n90 01 cue 1", "used twice"}, {"[lamps]\n90 01-02 always on=1,2,3", "3 lamp values"}, {"90 , play 1", "is not"}, {"90 1- play 1", "is not"}, {"- - play -", "is not"}};
+    int good = 0, all = 0;
+    for (auto& b : BAD) {
+        std::vector<std::string> e;
+        Mapping::parse(HEAD + b.row, "t.txt", e);
+        const int line = 7 + (int)std::count(b.row, b.row + strlen(b.row), '\n');
+        const bool ok = e.size() == 1 && e[0].find(b.want) != std::string::npos && e[0].rfind("t.txt, line " + std::to_string(line) + ": ", 0) == 0;
+        if (!ok) printf("    %s -> %s\n", b.row, e.empty() ? "kein Fehler" : e[0].c_str());
+        good += ok; all++;
+    }
+    check(good == all, "Fehler nennen Zeile und Grund", good);
+    {
+        Bytes f = slurp(upath(CONTROLLERS "/ddj-1000.txt"));            // zufällig beschädigte Dateien dürfen nichts abstürzen lassen
+        uint32_t s = 5; auto r = [&](size_t n) { s = s * 1664525u + 1013904223u; return (size_t)(s >> 8) % n; };
+        size_t n = 0;
+        for (int i = 0; i < 400; i++) { std::string t(f.begin(), f.end()); for (int k = 0; k < 30; k++) t[r(t.size())] = (char)r(256); t.resize(r(t.size())); std::vector<std::string> e; Mapping::parse(t, "t", e); n += e.size(); }
+        check(n > 0, "400 beschädigte Dateien: nur Meldungen, kein Absturz", (double)n);
+    }
+    {
+        std::vector<std::string> e;
+        Player p(FS, data); Control c(p);
+        Mapping m = Mapping::parse(HEAD + "B0 10 fader 1\nB0 11 trim 1 reversed\nB0 12 crossfader reversed\nB0 22 jog-turn 1 back-3F\nB1 22 jog-turn 2\n90 36 jog-touch 1\n91 03 show-deck 4\n", "t", e);
+        c.use(&m);
+        auto& x = p.mix.par;
+        c.midi(0xB0, 0x10, 0); bool ok = x.fader[0] == 0; c.midi(0xB0, 0x10, 64); ok &= x.fader[0] == 0.5f; c.midi(0xB0, 0x10, 127); ok &= x.fader[0] == 1;
+        c.midi(0xB0, 0x11, 0); ok &= x.ch[0].trim == 1; c.midi(0xB0, 0x12, 127); ok &= x.xfader == 0;
+        check(e.empty() && ok, "Regler mit 7 Bit, auch umgekehrt");
+        for (int i = 0; i < 100; i++) { c.midi(0xB0, 0x22, 0x40 + 33); c.midi(0xB1, 0x22, 0x7F); }
+        const double a = p.deck[0]->platter.at(now_s() + 1), b = p.deck[1]->platter.at(now_s() + 1);
+        check(fabs(a - 3300 / 6480.0 * JOG_TURN) < 1e-9 && fabs(b + 100 / 6480.0 * JOG_TURN) < 1e-9, "Jogteller über MIDI: beide Zählweisen, eigene Schritte je Umdrehung", a, "s Musik");
+        c.midi(0x90, 0x36, 0x7F); ok = p.deck[0]->platter.touched(); c.midi(0xB0, 0x22, 0x41); ok &= p.deck[0]->platter.touched(); c.midi(0x90, 0x36, 0); ok &= !p.deck[0]->platter.touched();
+        c.midi(0x91, 0x03, 0x7F); ok &= p.layer(0) == 0 && p.layer(1) == 3;
+        p.set_layer(1, 1);
+        uint8_t h[64] = {0, 0x20, 0x0F}; c.hid(h, 64, now_s()); ok &= !p.deck[0]->platter.touched();
+        check(ok, "Berührung über MIDI, Deck wählen, HID bleibt ohne jog-wheels aus");
+
+        // ein einfaches Gerät: zwei Seiten für vier Decks, SHIFT als eigene Taste, Endlosregler, Beat FX auf den Pads
+        m = Mapping::parse(HEAD + "90 3F shift\n90 48 switch-deck left\n90 54 headphones left\n90 36 jog-touch left\nB0 13 fader left\nB0 04 trim left back-41\nB0 07 high left back-3F reversed\nB0 08 low left back-7F\n"
+                           "shift B0 13 fx-level\nshift 90 54 headphones 4\nshift 90 36 fx-on\n97 00 fx-toggle\n97 01-02 fx-next -1,1\n97 03-04 fx-level-step -1,1\n97 05 fx-target 2\n97 06 color-fx-select noise\nshift 97 01-02 fx-beat -1,1\n", "t", e);
+        for (auto& w : e) printf("    %s\n", w.c_str());
+        p.set_layer(0, 0); c.use(&m);
+        auto tap = [&](int s, int n) { c.midi((uint8_t)s, (uint8_t)n, 0x7F); c.midi((uint8_t)s, (uint8_t)n, 0); };
+        c.midi(0xB0, 0x04, 0x41); c.midi(0xB0, 0x04, 0x42); c.midi(0xB0, 0x04, 0x01); ok = fabs(x.ch[0].trim - (0.5f - 2 / 128.f)) < 1e-6;
+        c.midi(0xB0, 0x07, 0x44); ok &= fabs(x.ch[0].hi - (0.5f - 4 / 128.f)) < 1e-6;
+        c.midi(0xB0, 0x08, 0x7E); ok &= fabs(x.ch[0].low - (0.5f - 2 / 128.f)) < 1e-6;
+        for (int i = 0; i < 300; i++) c.midi(0xB0, 0x08, 0x01);
+        ok &= x.ch[0].low == 1;
+        check(e.empty() && ok, "Endlosregler: drei Zählweisen, umkehrbar, mit Anschlag");
+        tap(0x90, 0x54); ok = x.cue[0] == 1; tap(0x90, 0x48); ok &= p.layer(0) == 2; tap(0x90, 0x54); ok &= x.cue[2] == 1 && x.cue[0] == 1;
+        c.midi(0xB0, 0x13, 127); ok &= x.fader[2] == 1;
+        c.midi(0x90, 0x36, 0x7F); c.midi(0x90, 0x48, 0x7F); ok &= p.layer(0) == 0 && p.deck[2]->platter.touched(); c.midi(0x90, 0x36, 0); ok &= !p.deck[2]->platter.touched() && !p.deck[0]->platter.touched();
+        check(ok, "Deck-Umschaltung: Tasten gelten fürs gewählte Deck, das Loslassen fürs alte");
+        const float f0 = x.fader[0];
+        c.midi(0x90, 0x3F, 0x7F); c.midi(0xB0, 0x13, 0); ok = p.mix.fx.level == 0 && x.fader[0] == f0; tap(0x90, 0x54); ok &= x.cue[3] == 1; tap(0x90, 0x48); ok &= p.layer(0) == 2;
+        c.midi(0x90, 0x36, 0x7F); c.midi(0x90, 0x3F, 0); ok &= p.fx.is_on(); c.midi(0x90, 0x36, 0); ok &= !p.fx.is_on();
+        check(ok, "SHIFT als eigene Taste: zweite Belegung, sonst gilt die erste, Loslassen nach SHIFT stimmt");
+        const std::string f = p.fx.name();
+        tap(0x97, 0); ok = p.fx.is_on(); tap(0x97, 0); ok &= !p.fx.is_on(); tap(0x97, 2); ok &= f != p.fx.name(); tap(0x97, 1); ok &= f == p.fx.name(); tap(0x97, 1); tap(0x97, 1); ok &= std::string(p.fx.name()) == "MOBIUS TRI"; tap(0x97, 2); tap(0x97, 2);
+        for (int i = 0; i < 3; i++) tap(0x97, 4);
+        ok &= fabs(p.mix.fx.level - 0.3f) < 1e-5; tap(0x97, 3); ok &= fabs(p.mix.fx.level - 0.2f) < 1e-5; tap(0x97, 5); ok &= p.mix.fx_target == 1; tap(0x97, 6); ok &= x.ch[3].cfx_type == CFX_NOISE;
+        const std::string b0 = p.fx.value(); c.midi(0x90, 0x3F, 0x7F); tap(0x97, 2); c.midi(0x90, 0x3F, 0); ok &= b0 != p.fx.value();
+        check(ok, "Beat FX und Color FX ganz auf Pads");
+        check(m.needed() == "play, cue, tempo, load" && m.missing().find("crossfader") != std::string::npos, "fehlende Bedienung wird genannt");
+        // Lampen: eigene Werte für an und aus, Pegel mit eigener Skala oder als einzelne LEDs, gewähltes Deck
+        m = Mapping::parse("[device]\nname = T\nmidi = T\naudio = T\nlevel-scale = -20:01 -10:02 0:05\n[lamps]\n90 0B play left on=05 off=01\n97 00-01 hot-cue 1 1-2 on=10,11 off=02\nB0 10 level 1\n90 20-22 level-above 1 -20,-10,0\n90 30 deck-shown 3\n", "t", e);
+        std::map<int, int> L; Leds l([&](uint8_t s, uint8_t n, uint8_t v) { L[s << 8 | n] = v; }); l.use(m.lamps, m.scale);
+        DeckLeds d[6]; d[4].loaded = d[4].playing = true; d[0].pad[1] = 0x26; d[0].level = 0.4f; d[2].shown = true;
+        l.update(1, d); ok = L[0x900B] == 5 && L[0x9700] == 2 && L[0x9701] == 0x11 && L[0xB010] == 2 && L[0x9020] == 0x7F && L[0x9021] == 0x7F && L[0x9022] == 0 && L[0x9030] == 0x7F;
+        d[4] = {}; d[0].level = 0; l.update(1, d); ok &= L[0x900B] == 1 && L[0xB010] == 0 && L[0x9020] == 0;
+        check(e.empty() && ok, "Lampen mit eigenen Werten und eigener Pegelskala");
+    }
+    {                                               // Teller über MIDI kommt seltener als über HID: gleichmäßig gedreht muss das Tempo trotzdem ruhig sein
+        double lo = 9, hi = -9;
+        Deck d(FS); d.send(Deck::LOAD, 0, track(sine(1000, 20, FS)));
+        float buf[256 * 2]; double sent = 0; const int all = 1700;
+        for (int b = 0; b < all; b++) {
+            const double t = 10 + b * 256 / FS;
+            for (; sent < t - 10; sent += 0.004) d.platter.push(10 + sent, 29, true);      // 28,8 Schritte je 4 ms sind Originaltempo
+            d.render(buf, 256, t - 256 / FS);
+            if (b > 200) { lo = std::min(lo, (double)d.speed); hi = std::max(hi, (double)d.speed); }
+        }
+        check(lo > 0.97 && hi < 1.05, "Scratch mit einer Nachricht alle 4 ms: Tempo ruhig", (hi - lo) * 100, "% Schwankung");
+    }
+    {
+        MidiMonitor m; std::string o;
+        o += m.midi(0x90, 0x0B, 0x7F, 1); o += m.midi(0x80, 0x0B, 0, 1.1);
+        for (int i = 0; i < 20; i++) { o += m.midi(0xB0, 0x00, (uint8_t)(0x40 + i), 2 + i * 0.01); o += m.midi(0xB0, 0x20, (uint8_t)(i * 5), 2 + i * 0.01); }
+        o += m.flush(2.3); o += m.flush(3); o += m.midi(0xB1, 0x22, 0x41, 4); o += m.midi(0xB1, 0x22, 0x3F, 4.1); o += m.midi(0xE0, 1, 2, 5); o += m.flush(9);
+        const std::string want = "90 0B       # pressed, value 7F\n            # 90 0B released\nB0 00+20    # knob, two messages, upper half: 40 41 42 43 44 45 46 47 ... 51 52 53\nB1 22       # knob, values: 41 3F\n            # E0 01 02, cannot be used in the file\n";
+        if (o != want) printf("%s", o.c_str());
+        check(o == want, "Mitlesen zeigt Nachrichten in der Schreibweise der Datei");
     }
 }
 
@@ -742,6 +854,7 @@ int main(int c, char** v)
     if (m == "kern" || m == "klang") test_fx();
     if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang") ;
     else if (m == "jog" && c > 3) test_jog(v[2], v[3]);
+    else if (m == "belegung" && c > 2) test_mapping(v[2]);
     else if (m == "hotcues" && c > 3) test_hotfile(v[2], v[3]);
     else if (m == "stick" && c > 2) test_stick(v[2], c > 4 ? atoi(v[3]) : 0, c > 4 ? atoi(v[4]) : 1, c == 4 ? v[3] : "");
     else return 2;

@@ -9,44 +9,45 @@ void Leds::put(uint8_t st, uint8_t num, uint8_t val)
     send_(st, num, val);
 }
 
-// Farben der übrigen Pad-Arten, je 16 (zwei Seiten), aus dem Mitschnitt
-static const uint8_t JUMP[16] = {0x6a, 0x6a, 0x65, 0x65, 0x65, 0x65, 0x6a, 0x6a, 0x6a, 0x6a, 0x65, 0x65, 0x65, 0x65, 0x6a, 0x6a};
-const double LOOP_PAD[16] = {0.25, 0.5, 1, 2, 4, 8, 16, 32, 1 / 32., 1 / 16., 1 / 8., 3, 64, 128, 256, 512};
-// Welche Pad-Arten Seiten haben, wie rekordbox es beim Start meldet
-static const uint8_t PAGES[8][2] = {{0x21, 0x20}, {0x63, 0x20}, {0x6A, 0x20}, {0x6C, 0x20}, {0x6E, 0}, {0x74, 0x20}, {0x75, 0}, {0x76, 0}};
-
 // Takt wie rekordbox: PLAY blinkt alle 0,53 s, CUE doppelt so schnell
-void Leds::update(double now, const DeckLeds d[4], const FxLeds& fx)
+void Leds::update(double now, const DeckLeds* d, const FxLeds& fx)
 {
-    put(0x94, 0x46, fx.on ? 0x7F : 0); put(0x94, 0x4D, fx.on ? 0x7F : 0); put(0x94, 0x43, 0);
-    put(0x94, 0x66, fx.autobpm ? 0x7F : 0); put(0x94, 0x6B, fx.autobpm ? 0 : 0x7F);
     const bool slow = fmod(now, 1.06) < 0.53, fast = fmod(now, 0.53) < 0.265, loopb = fmod(now, 0.6) < 0.3;
-    for (int i = 0; i < 4; i++) {
-        const DeckLeds& k = d[i];
-        uint8_t n = (uint8_t)(0x90 + i), p = (uint8_t)(0x97 + i * 2);
-        bool play = k.loaded && (k.playing || slow), cue = k.loaded && (k.playing || k.at_cue || fast);
-        put(n, 0x0B, play ? 0x7F : 0); put(n, 0x47, play ? 0x7F : 0); put(n, 0x0C, cue ? 0x7F : 0);
-        auto lamp = [&](uint8_t num, bool on) { put(n, num, on ? 0x7F : 0); };
-        for (auto& x : PAGES) put(n, x[0], x[1]);
-        put(0x9F, (uint8_t)i, k.loaded ? 0x7F : 0);                     // Track geladen
-        put(0x9F, (uint8_t)(4 + i), k.loop ? 0x7F : 0);                 // im Loop: LOOP IN und OUT werden 1/2X und 2X
-        put(0x9F, (uint8_t)(0x24 + i), k.slipping ? 0x7F : 0);
-        lamp(0x10, k.loop ? loopb : !k.loaded || cue);                 // im Stand blinkt LOOP IN mit CUE
-        lamp(0x54, k.hp); lamp(0x11, !k.loop || loopb); lamp(0x12, !k.loop || loopb); lamp(0x13, !k.loop || loopb);
-        lamp(0x14, k.loop && fabs(k.loop_beats - 4) < 0.02); lamp(0x4D, k.loop); lamp(0x50, k.loop);
-        lamp(0x35, k.quantize); lamp(0x40, k.slip && (!k.slipping || loopb)); lamp(0x17, k.vinyl);
-        lamp(0x15, k.reverse); lamp(0x38, k.reverse); lamp(0x58, k.sync); lamp(0x5C, k.master); lamp(0x1A, k.master_tempo); lamp(0x65, k.key_sync);
-        for (int h = 0; h < 8; h++) { put(p, (uint8_t)h, k.pad[h]); put((uint8_t)(p + 1), (uint8_t)h, k.pad[h]); }
-        for (int h = 0; h < 16; h++) {
-            bool on = k.loop && fabs(k.loop_beats / LOOP_PAD[h] - 1) < 0.02;                // der laufende Beat Loop blinkt
-            uint8_t c = on && !loopb ? 0 : h < 8 ? 0x64 : 0x66;
-            put(p, (uint8_t)(0x20 + h), JUMP[h]); put((uint8_t)(p + 1), (uint8_t)(0x20 + h), JUMP[h]);
-            put(p, (uint8_t)(0x60 + h), c); put((uint8_t)(p + 1), (uint8_t)(0x60 + h), c);
+    for (const Lamp& l : lamps_) {
+        const DeckLeds& k = d[l.deck < 0 ? 0 : l.deck];
+        const uint8_t dark = (uint8_t)l.off, full = l.on < 0 ? 0x7F : (uint8_t)l.on;
+        const float db = k.level > 1e-4f ? 20 * log10f(k.level) : -80;
+        const bool cue = k.loaded && (k.playing || k.at_cue || fast);
+        bool on = false;
+        switch (l.show) {
+        case Show::ALWAYS: on = true; break;
+        case Show::PLAY: on = k.loaded && (k.playing || slow); break;
+        case Show::CUE: on = cue; break;
+        case Show::LOADED: on = k.loaded; break;
+        case Show::HEADPHONES: on = k.hp; break;
+        case Show::LOOP: on = k.loop; break;
+        case Show::LOOP_IN: on = k.loop ? loopb : !k.loaded || cue; break;     // im Stand blinkt LOOP IN mit CUE
+        case Show::LOOP_OUT: on = !k.loop || loopb; break;
+        case Show::BEAT_LOOP: on = k.loop && fabs(k.loop_beats - l.val) < 0.02; break;
+        case Show::BEAT_LOOP_PAD: on = loopb || !(k.loop && fabs(k.loop_beats / l.val - 1) < 0.02); break;       // der laufende Beat Loop blinkt
+        case Show::HOT_CUE: { const uint8_t c = k.pad[(int)l.val - 1]; put(l.st, l.num, !c ? dark : l.on < 0 ? c : full); continue; }
+        case Show::SHOWN: on = k.shown; break;
+        case Show::QUANTIZE: on = k.quantize; break;
+        case Show::SLIP: on = k.slip && (!k.slipping || loopb); break;
+        case Show::SLIPPING: on = k.slipping; break;
+        case Show::VINYL: on = k.vinyl; break;
+        case Show::REVERSE: on = k.reverse; break;
+        case Show::SYNC: on = k.sync; break;
+        case Show::MASTER: on = k.master; break;
+        case Show::MASTER_TEMPO: on = k.master_tempo; break;
+        case Show::KEY_SYNC: on = k.key_sync; break;
+        case Show::LEVEL: { uint8_t v = 0; for (auto& s : scale_) if (db >= s.db) v = s.val; put(l.st, l.num, v); continue; }
+        case Show::LEVEL_ABOVE: on = db >= l.val; break;
+        case Show::FX_ON: on = fx.on; break;
+        case Show::FX_AUTO: on = fx.autobpm; break;
+        case Show::FX_TAP: on = !fx.autobpm; break;
         }
-        float db = k.level > 1e-4f ? 20 * log10f(k.level) : -80;
-        // eine LED sind 7,27 und rund 3 dB, laute Tracks mit Trim in der Mitte kommen auf 94 (aus den Mitschnitten);
-        // darüber fortgesetzt: +9 dB sind 116, ab +12 dB die letzte
-        put((uint8_t)(0xB0 + i), 0x02, (uint8_t)clampv((int)((13 + floor(db / 3 + 0.5)) * 7.27), 0, 127));
+        put(l.st, l.num, on ? full : dark);
     }
 }
 

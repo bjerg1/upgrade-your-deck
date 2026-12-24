@@ -1,0 +1,132 @@
+# Pioneer DDJ-1000. The format is explained in docs/other-controllers.md.
+# Messages and lamp values are hexadecimal, everything else is decimal. Text after # is a comment.
+
+[device]
+name      = DDJ-1000
+midi      = DDJ-1000            # part of the MIDI name in Windows
+usb       = 2B73:0020
+audio     = DDJ-1000            # part of the name of the ASIO driver
+outputs   = 1 2 3 4             # master left, right, headphones left, right
+jog-steps = 12960               # steps per turn of the jog wheel
+level-scale = -37.5:07 -34.5:0E -31.5:15 -28.5:1D -25.5:24 -22.5:2B -19.5:32 -16.5:3A -13.5:41 -10.5:48 -7.5:4F -4.5:57 -1.5:5E 1.5:65 4.5:6D 7.5:74 10.5:7B 13.5:7F   # from this level in dB: this value
+
+# Parts that are written in code for this controller
+unlock         = ddj-1000
+jog-wheels     = ddj-1000       # over HID instead of MIDI
+jog-displays   = ddj-1000
+fx-display     = ddj-1000
+hot-cue-colors = ddj-1000       # a lit hot cue pad gets the color of the hot cue
+
+[controls]
+# message    number    action            deck             value
+
+# Mixer
+B0-B3        00+20     tempo             1-4
+B0-B3        04+20     trim              1-4
+B0-B3        07+20     high              1-4
+B0-B3        0B+20     mid               1-4
+B0-B3        0F+20     low               1-4
+B0-B3        13+20     fader             1-4
+B6           17-1A+20  color             1-4
+B6           1F+20     crossfader
+B6           08+20     master-level
+B6           0C+20     headphones-mix
+B6           0D+20     headphones-level
+90-93        54        headphones        1-4
+90-93        16        crossfader-side   1-4              a
+90-93        1D        crossfader-side   1-4              thru
+90-93        18        crossfader-side   1-4              b
+96           00-03     color-fx          dub-echo,pitch,noise,filter
+
+# Decks
+90-93        0B        play              1-4
+90-93        0C        cue               1-4
+90-93        48        to-start          1-4              # SHIFT + CUE
+90-93        5E        track-search      1-4              -1
+90-93        5F        track-search      1-4              1
+90-93        70        fast-search       1-4              -1
+90-93        71        fast-search       1-4              1
+90-93        58        sync              1-4
+90-93        5C        master            1-4
+90-93        10        loop-in           1-4
+90-93        11        loop-out          1-4
+90-93        12        loop-half         1-4              # arrives instead of LOOP IN while a loop is running
+90-93        13        loop-double       1-4              # arrives instead of LOOP OUT while a loop is running
+90-93        14        loop-toggle       1-4              4
+90-93        4D,50     reloop            1-4
+90-93        35        quantize          1-4
+90-93        40        slip              1-4
+90-93        17        vinyl             1-4
+90-93        15        slip-reverse      1-4
+90-93        38        reverse           1-4
+90-93        1A        master-tempo      1-4
+90-93        60        tempo-range       1-4
+90-93        65        key-sync          1-4
+90-93        64        key-reset         1-4
+
+# Pads: 97, 99, 9B, 9D for decks 1-4, one higher with SHIFT
+97,99,9B,9D  00-07     hot-cue           1-4              1-8
+98,9A,9C,9E  00-07     hot-cue-delete    1-4              1-8
+97-9E        20-2F     beat-jump         1,1,2,2,3,3,4,4  -1,1,-2,2,-4,4,-8,8,-16,16,-32,32,-64,64,-128,128
+97-9E        60-6F     beat-loop         1,1,2,2,3,3,4,4  1/4,1/2,1,2,4,8,16,32,1/32,1/16,1/8,3,64,128,256,512
+
+# Beat FX
+B4           02+20     fx-level
+94           46        fx-on
+94           10-16     fx-target         1,2,3,4,master,none,none
+94           20-2D     fx-select         1-14
+94           4A        fx-beat           -1
+94           4B        fx-beat           1
+94           6B        fx-tap
+94           66        fx-auto
+
+# Library
+B6           40        browse-turn
+B6           64        zoom                               # SHIFT + browse knob
+96           41        browse-press
+96           46-49     load              1-4
+96           65,66     browse-back
+96           7A        browse-view
+96           68        view
+
+[lamps]
+# message    number    lamp              deck             value
+
+# Beat FX
+94           46,4D     fx-on
+94           43        always            on=00
+94           66        fx-auto
+94           6B        fx-tap
+
+# Decks
+90-93        0B,47     play              1-4
+90-93        0C        cue               1-4
+9F           00-03     loaded            1-4
+9F           04-07     loop              1-4              # turns LOOP IN and OUT into 1/2X and 2X
+9F           24-27     slip-running      1-4
+90-93        10        loop-in           1-4
+90-93        54        headphones        1-4
+90-93        11-13     loop-out          1-4
+90-93        14        beat-loop         1-4              4
+90-93        4D,50     loop              1-4
+90-93        35        quantize          1-4
+90-93        40        slip              1-4
+90-93        17        vinyl             1-4
+90-93        15,38     reverse           1-4
+90-93        58        sync              1-4
+90-93        5C        master            1-4
+90-93        1A        master-tempo      1-4
+90-93        65        key-sync          1-4
+
+# Pads
+97-9E        00-07     hot-cue           1,1,2,2,3,3,4,4  1-8
+97-9E        20-2F     always            on=6A,6A,65,65,65,65,6A,6A,6A,6A,65,65,65,65,6A,6A
+97-9E        60-67     beat-loop-pad     1,1,2,2,3,3,4,4  1/4,1/2,1,2,4,8,16,32           on=64
+97-9E        68-6F     beat-loop-pad     1,1,2,2,3,3,4,4  1/32,1/16,1/8,3,64,128,256,512  on=66
+
+# Level meters
+B0-B3        02        level             1-4
+
+# Which pad modes have a second page
+90-93        21,63,6A,6C,74  always      on=20
+90-93        6E,75,76  always            on=00

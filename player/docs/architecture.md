@@ -9,19 +9,24 @@ Tracks, beat grids, cues and waveforms come analysed from a rekordbox USB stick.
 | `src/library` | Reads the stick: `export.pdb`, ANLZ files, folders and playlists, browsing | – |
 | `src/decode` | Decodes an audio file into memory (miniaudio: MP3, WAV, AIFF, FLAC) | – |
 | `src/core` | Decks (tempo, cue, scratch), channel strips, effects, mix. Pure calculation, no operating system | – |
-| `src/ddj` | Language of the DDJ-1000: unlocking, jog displays, Beat FX display, lamps | – |
+| `controllers` | One text file per controller: name, messages, lamps ([format](other-controllers.md)) | – |
+| `src/ddj` | Lamps, and the language of the DDJ-1000: unlocking, jog displays, Beat FX display | – |
 | `src/platform/win` | Windows: ASIO, MIDI, HID | – |
 | `src/ui` | Small web server for the monitors, local only | – |
-| `src/app` | Connects everything | all |
+| `src/app` | Connects everything. `mapping.cpp` reads the controller files, `control.cpp` carries out the actions | all |
 | `web` | Screens for the monitors (HTML, CSS, JavaScript) | HTTP only |
 
 For Linux, only `src/platform` has to be written a second time. Comments in the code are in German.
+
+## Controller files
+
+At the start the player reads all files in `controllers`, except those beginning with `_`. A file with mistakes is reported with line number and reason and left out. The connected controller is recognised by its MIDI name. Its file becomes a table with one entry per MIDI message, so looking up a message takes no time. The lamps are a list that is gone through about 50 times per second, and only changes are sent. Unlocking, jog wheels over HID and the displays stay in code and are switched on by the file.
 
 ## Threads
 
 - **Audio** (driver callback): calculates decks and mix. It never waits for anything. Commands arrive through a queue, values leave through single atomic variables.
 - **HID** (1000 reports per second): writes jog wheel positions with a timestamp into a ring.
-- **MIDI**: buttons and knobs.
+- **MIDI**: buttons and knobs. Jog wheels that send MIDI go into the same ring.
 - **Jog displays**: one report per millisecond. The position goes out every 8 ms, with waveform, grid and cover in between.
 - **Loading**: reads and decodes. A track is playable as soon as its first seconds are there.
 - **Web server**: sends the state to the monitors about 60 times per second.
