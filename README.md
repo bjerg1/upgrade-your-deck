@@ -52,8 +52,8 @@ Your stick is only read, never changed.
 
 | | |
 |---|---|
-| **Works on a real DDJ-1000** | Playlists and loading from the controller, play, cue, scratching, pitch bend, tempo, Beat Sync, EQ and faders, slip reverse, Beat FX, jog displays, both screens with two or four decks |
-| **Built, needs more testing** | Loops, beat jump, quantize, hot cues, Master Tempo, Key Sync, Color FX, headphone cue, long sessions |
+| **Works on a real DDJ-1000** | Playlists and loading from the controller, play, cue, scratching, pitch bend, tempo, Beat Sync, Master Tempo, EQ and faders, slip reverse, Beat FX, jog displays, both screens with two or four decks |
+| **Built, needs more testing** | Loops, beat jump, quantize, hot cues, Key Sync, Color FX, headphone cue, long sessions |
 | **Missing** | AAC files (`.m4a`), memory cues, Pad FX, sampler, recording, saving hot cues, streaming services |
 
 It plays MP3, WAV, AIFF and FLAC. The [full list](player/README.md#what-works) is in the player folder.
