@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const [stick, tmp, min] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = 18792, U = `http://127.0.0.1:${PORT}`, wait = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(tmp, { recursive: true });
-const pl = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--port', PORT, '--stick', stick, '--web', join(HERE, '../web'), '--data', join(tmp, 'daten')], { stdio: 'ignore', windowsHide: true });
+const pl = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--stick-read-only', '--port', PORT, '--stick', stick, '--web', join(HERE, '../web'), '--data', join(tmp, 'daten')], { stdio: 'ignore', windowsHide: true });
 let weg = false; pl.on('exit', c => { weg = c; });
 const post = (p, o) => fetch(U + p, { method: 'POST', body: JSON.stringify(o) }), midi = (...m) => post('/sim', { midi: m.join('') }), state = async () => { const r = await fetch(U + '/events'), rd = r.body.getReader(); let s = ''; while (!s.includes('\n\n')) s += Buffer.from((await rd.read()).value).toString(); rd.cancel(); return JSON.parse(s.slice(6, s.indexOf('\n\n'))); }, stat = async () => (await fetch(U + '/status')).json();
 const mem = () => Math.round(+execFileSync('powershell', ['-NoProfile', '-c', `(Get-Process -Id ${pl.pid}).PrivateMemorySize64/1MB`]).toString().replace(',', '.'));

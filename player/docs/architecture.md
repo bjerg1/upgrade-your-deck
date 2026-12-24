@@ -1,6 +1,6 @@
 # How it is built
 
-Tracks, beat grids, cues and waveforms come analysed from a rekordbox USB stick. The stick is only read.
+Tracks, beat grids, cues and waveforms come analysed from a rekordbox USB stick. The stick is only read. Hot cues set in the player are kept in `data\hotcues.txt`. Only if the user has switched it on (`Start.cmd -SaveCuesToStick on`, remembered in `data\save-cues-to-stick.txt`, off by default) does `src/library/hotcue_file.cpp` write them into the ANLZ files, after a backup and with a read-back. So far this has only been tested on copies of a stick.
 
 ## Parts
 

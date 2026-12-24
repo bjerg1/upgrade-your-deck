@@ -12,11 +12,11 @@ else()
 endif()
 
 add_library(kern STATIC
-  src/library/library.cpp src/library/browse.cpp
+  src/library/library.cpp src/library/hotcue_file.cpp src/library/browse.cpp
   src/decode/decode.cpp
-  src/core/deck.cpp src/core/stretch.cpp src/core/mixer.cpp src/core/strip.c src/core/beatfx.c src/core/dsp.c
+  src/core/deck.cpp src/core/stretch.cpp src/core/mixer.cpp src/core/strip.c src/core/beatfx.c src/core/reverb.c src/core/dsp.c
   src/ddj/jogscreen.cpp src/ddj/handshake.cpp src/ddj/leds.cpp src/ddj/fxscreen.cpp
-  src/ui/server.cpp src/app/player.cpp src/app/settings.cpp src/app/jogout.cpp src/app/control.cpp src/app/beatfx_ctl.cpp)
+  src/ui/server.cpp src/app/player.cpp src/app/settings.cpp src/app/hotcues.cpp src/app/jogout.cpp src/app/control.cpp src/app/beatfx_ctl.cpp)
 target_include_directories(kern PUBLIC src)
 set_source_files_properties(src/core/stretch.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/third_party/signalsmith)
 if(MSVC)

@@ -1,5 +1,7 @@
 // Automatische Prüfungen ohne DDJ. Aufruf: pruefen kern | jog MITSCHNITTE STICK | stick ORDNER [TEIL VON | TITEL]
 // MITSCHNITTE = Ordner mit *.bin aus tests/mitschnitt.py. Mitschnitte und Musik gehören nicht ins Repo.
+#include "app/hotcues.h"
+#include "library/hotcue_file.h"
 #include "../src/ddj/leds.h"
 #include <map>
 #include <set>
@@ -437,6 +439,20 @@ static void test_fx()
         }
         check(half, "LEVEL/DEPTH: links zu bleibt das Original, in der Mitte 50 bis 85 % der vollen Wirkung");
         check(smooth, "LEVEL/DEPTH drehen knackt nicht");
+        // Hall: dicht statt einzelner Rückwürfe, richtige Länge, links und rechts verschieden
+        static Reverb rv;
+        reverb_init(&rv, 44100);
+        std::vector<float> hl(44100 * 5), hr(hl.size());
+        for (size_t i = 0; i < hl.size(); i++) reverb_run(&rv, i == 0, i == 0, &hl[i], &hr[i]);
+        double s = 0, lr = 0, ll = 0, rr = 0, e = 0;
+        int over = 0;
+        for (int i = 3969; i < 4851; i++) s += hl[i] * hl[i];
+        for (int i = 3969; i < 4851; i++) over += fabs(hl[i]) > sqrt(s / 882);
+        for (size_t i = 0; i < hl.size(); i++) { lr += hl[i] * hr[i]; ll += hl[i] * hl[i]; rr += hr[i] * hr[i]; }
+        int t5 = 0, t25 = 0;
+        for (int i = (int)hl.size() - 1; i >= 0; i--) { e += hl[i] * hl[i]; if (!t25 && e > ll * 0.00316) t25 = i; if (!t5 && e > ll * 0.316) t5 = i; }
+        double rt = 3.0 * (t25 - t5) / 44100, dicht = over / 882.0 / 0.3173;
+        check(dicht > 0.6 && fabs(lr / sqrt(ll * rr)) < 0.2 && rt > 2 && rt < 2.8, "Hall: nach 100 ms dicht, breit, Nachhall bei 2,4 s", rt);
         check(off, "aus: Ton bleibt unverändert");
         check(works, "alle 14 Effekte wirken");
         check(sane && top < 2.5f, "alle stabil, höchste Spitze (Eingang 0,5)", top);
@@ -457,6 +473,16 @@ static void test_fx()
     for (auto& [k, v] : K) if (jog::key_code(k) != v) { ok = false; printf("    %s -> %02x statt %02x\n", k, jog::key_code(k), v); }
     check(ok, "gegen rekordbox");
     check(cue_color(0, 0, 0xc4, 0xff) == 8 && cue_color(0, 0xff, 0x5e, 0) == 0x26, "Farbnummern der Hot Cues");
+    {
+        const std::string f = (fs::temp_directory_path() / "pruefen-hotcues.txt").u8string(), song = "/Contents/Künstler/Lied – eins.mp3";
+        std::error_code e;
+        fs::remove(upath(f), e);
+        { HotCues h(f); h.set(song, 0, {12.3456, -1}); h.set(song, 3, {60, 64.5}); h.set(song, 7, {-1, -1}); }
+        HotCues h(f);
+        auto* m = h.of(song);
+        check(m && m->size() == 3 && fabs(m->at(0).in - 12.3456) < 1e-4 && m->at(0).out < 0 && m->at(3).out == 64.5 && m->at(7).in < 0 && !h.of("anderes"), "eigene Hot Cues überstehen einen Neustart, auch Loops und gelöschte");
+        fs::remove(upath(f), e);
+    }
     {
         auto at = [](int c) { return std::pair((c - 0x81) / 2 * 7 % 12, (c - 0x81) % 2); };
         bool good = true, names = jog::key_name(jog::key_shift(jog::key_code("8A"), 1)) == "3A" && jog::key_name(jog::key_code("Em")) == "9A";
@@ -496,6 +522,9 @@ static void test_fx()
         bool pads = true;
         for (int i = 0; i < 16; i++) pads &= L[0x9720 | i] == J[i] && L[0x9760 | i] == (i < 8 ? 0x64 : 0x66) && L[0x9820 | i] == J[i] && L[0x9860 | i] == (i < 8 ? 0x64 : 0x66);
         check(pads, "Pad-Farben Beat Jump und Beat Loop, auch mit SHIFT");
+        auto meter = [&](float v) { d[0].level = v; leds.update(4, d); return L[0xB002]; };
+        const int stumm = meter(0), laut = meter(1), rot = meter(2.8184f);
+        check(stumm == 0 && laut == 94 && rot == 116 && meter(8) == 127, "Pegel-LEDs: lauter Track 94, Trim ganz auf 116", rot);
     }
 }
 
@@ -638,6 +667,70 @@ static void test_stick(const std::string& root, int part, int of, const std::str
     fails += bad;
 }
 
+// Hot Cues in die Analysedateien: liest vom Stick, schreibt nur in den Arbeitsordner
+static void test_hotfile(const std::string& root, const std::string& work)
+{
+    int files = 0, same = 0, tried = 0, added = 0, loops = 0;
+    std::string first;
+    std::error_code e;
+    for (auto& f : fs::recursive_directory_iterator(upath(root + "/PIONEER/USBANLZ"), e)) {
+        if (f.path().extension() != ".DAT") continue;
+        const std::string dat = f.path().u8string(), base = dat.substr(0, dat.size() - 4);
+        const Bytes D = slurp(upath(dat)), E = slurp(upath(base + ".EXT"));
+        files++;
+        Anlz a = read_anlz(dat);
+        // den vordersten Eintrag löschen und neu setzen: es muss byteweise dasselbe herauskommen wie von rekordbox
+        const Cue* k = nullptr;
+        for (auto& c : a.cues) if (!c.memory) { k = &c; break; }
+        if (k && !k->code) {
+            FileCue c;
+            c.pad = k->hot; c.ms = k->ms; c.loop_ms = k->loop_ms; c.r = k->r; c.g = k->g; c.b = k->b;
+            if (k->type == 2) { loops++; double bpm = a.beats.empty() ? 0 : a.beats[0].bpm100 / 100.0, n = (k->loop_ms - k->ms) * bpm / 60000; c.num = (uint16_t)floor(n + 0.5); c.den = 1; }
+            Bytes d0 = with_hot_cue(D, false, c), e0 = with_hot_cue(E, true, c);
+            c.on = true;
+            tried++;
+            bool eq = !d0.empty() && !e0.empty() && e0.size() < E.size() && with_hot_cue(e0, true, c) == E;
+            // in .DAT/PCOB kann die Reihenfolge eine andere sein, dann zählt nur die Länge
+            Bytes d1 = with_hot_cue(d0, false, c);
+            eq = eq && d1.size() == D.size();
+            same += eq;
+            if (!eq) printf("    anders: %s Pad %d\n", dat.c_str(), c.pad);
+        }
+        FileCue h;
+        h.pad = 8; h.on = true; h.ms = 61234; h.loop_ms = 63000; h.num = 4; h.den = 1; h.r = 255; h.g = 140;
+        Bytes e1 = with_hot_cue(E, true, h), d1 = with_hot_cue(D, false, h);
+        const bool leer = std::none_of(a.cues.begin(), a.cues.end(), [](const Cue& c) { return !c.memory && c.hot == 8; });
+        h.on = false;
+        added += leer && d1 == D && e1.size() == E.size() + 0x38 + 0x58 && with_hot_cue(e1, true, h) == E;
+        if (first.empty() && k) first = base;
+    }
+    check(files > 0 && tried > 0 && same == tried, "löschen und neu setzen ergibt dieselben Bytes wie rekordbox, Tracks", tried);
+    check(added == files, "Pad H dazu und wieder weg: Datei wie vorher, Tracks", files);
+    printf("    davon Loops: %d\n", loops);
+    const std::string w = work + "/anlz/ANLZ0000", s = work + "/sicherung/ANLZ0000";
+    fs::remove_all(upath(work + "/anlz"), e); fs::remove_all(upath(work + "/sicherung"), e);
+    fs::create_directories(upath(work + "/anlz"), e);
+    for (const char* x : {".DAT", ".EXT", ".2EX"}) fs::copy_file(upath(first + x), upath(w + x), e);
+    std::string err;
+    FileCue c;
+    c.pad = 2; c.on = true; c.ms = 5000; c.g = 196; c.b = 255;
+    const bool wrote = write_hot_cue(w + ".DAT", s, c, err) == CueWrite::DONE;
+    Anlz a = read_anlz(w + ".DAT"), o = read_anlz(first + ".DAT");
+    int hit = 0;
+    for (auto& k : a.cues) hit += !k.memory && k.hot == 2 && k.ms == 5000 && k.g == 196;
+    int n = 0;
+    for (auto& f : fs::directory_iterator(upath(work + "/anlz"), e)) { (void)f; n++; }
+    check(wrote && hit == 1 && n == 3 && a.pwv5 == o.pwv5 && a.pwv7 == o.pwv7 && a.beats.size() == o.beats.size(), "geschrieben und wieder gelesen, Waveform und Beatgrid gleich, keine Reste");
+    check(slurp(upath(s + ".DAT")) == slurp(upath(first + ".DAT")) && slurp(upath(s + ".EXT")) == slurp(upath(first + ".EXT")), "Originale gesichert");
+    c.ms = 7000;
+    write_hot_cue(w + ".DAT", s, c, err);
+    check(slurp(upath(s + ".EXT")) == slurp(upath(first + ".EXT")), "zweites Schreiben lässt die Sicherung in Ruhe");
+    Bytes x = slurp(upath(first + ".EXT"));
+    Bytes cut(x.begin(), x.end() - 9), junk = x;
+    junk[9] ^= 1;
+    check(with_hot_cue(cut, true, c).empty() && with_hot_cue(junk, true, c).empty() && with_hot_cue({}, true, c).empty(), "beschädigte Dateien werden nicht angefasst");
+}
+
 int main(int c, char** v)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -649,6 +742,7 @@ int main(int c, char** v)
     if (m == "kern" || m == "klang") test_fx();
     if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang") ;
     else if (m == "jog" && c > 3) test_jog(v[2], v[3]);
+    else if (m == "hotcues" && c > 3) test_hotfile(v[2], v[3]);
     else if (m == "stick" && c > 2) test_stick(v[2], c > 4 ? atoi(v[3]) : 0, c > 4 ? atoi(v[4]) : 1, c == 4 ? v[3] : "");
     else return 2;
     printf("%s\n", fails ? "NICHT BESTANDEN" : "BESTANDEN");

@@ -12,7 +12,7 @@ void beatfx_init(BeatFx *b, float fs)
         dl_init(&b->fl[c], (uint32_t)(fs * 0.12f));
         for (int k = 0; k < 3; k++) ap_init(&b->dif[c][k], (uint32_t)(fs * (0.0067f + 0.0043f * k + 0.0011f * c)), 0.6f);
     }
-    fdn_init(&b->rev, fs, 1.7f);
+    reverb_init(&b->rev, fs);
     b->roll_cap = (int)(fs * 8.2f);
     b->roll[0] = (float *)calloc(b->roll_cap, sizeof(float));
     b->roll[1] = (float *)calloc(b->roll_cap, sizeof(float));
@@ -33,7 +33,7 @@ static void reset(BeatFx *b)
         memset(b->ph_z[c], 0, sizeof(b->ph_z[c]));
     }
     memset(b->lp, 0, sizeof(b->lp)); memset(b->hp, 0, sizeof(b->hp)); memset(b->lc, 0, sizeof(b->lc));
-    fdn_clear(&b->rev);
+    reverb_clear(&b->rev);
     b->roll_rec = b->roll_pos = 0;
     b->wet = 0.f;
     b->tg = 1.f;
@@ -69,8 +69,8 @@ void beatfx_process(BeatFx *b, const FxParams *par, float *buf, int n, float bpm
     }
     b->on_last = on;
     if (type == FX_REVERB) {
-        float rt = clampf(0.3f + 0.077f * val, 0.3f, 8.f);
-        if (fabsf(rt - b->rev.rt60) > 0.01f) fdn_set(&b->rev, rt, 0.25f);
+        float rt = 0.8f * powf(9.f, clampf(val, 0.f, 100.f) * 0.01f);       /* 10 % rund 1 s, 50 % 2,4 s, 100 % 7 s */
+        if (fabsf(rt - b->rev.rt60) > 0.01f) reverb_set(&b->rev, rt);
     }
 
     for (int s0 = 0; s0 < n; s0 += SUB) {
@@ -124,9 +124,9 @@ void beatfx_process(BeatFx *b, const FxParams *par, float *buf, int n, float bpm
                 break;
             case FX_REVERB: {
                 float rl, rr;
-                fdn_run(&b->rev, *L * b->wet, *R * b->wet, &rl, &rr);
-                *L = *L * dry + rl * q * 0.9f;
-                *R = *R * dry + rr * q * 0.9f;
+                reverb_run(&b->rev, *L * b->wet, *R * b->wet, &rl, &rr);
+                *L = *L * dry + rl * q * 1.45f;
+                *R = *R * dry + rr * q * 1.45f;
                 break;
             }
             case FX_TRANS: {

@@ -1,6 +1,6 @@
 # DDJ-1000 player
 
-A DJ player for the Pioneer DDJ-1000 that works without rekordbox running. It reads a USB stick exported from rekordbox, plays through the sound card of the DDJ-1000 and draws on the displays in the jog wheels. Two small monitors (1024 × 600) show the decks and the library.
+A DJ player for the Pioneer DDJ-1000 that works without rekordbox running. It reads a USB stick exported from rekordbox, plays through the sound card of the DDJ-1000 and draws on the displays in the jog wheels. The decks and the library are shown on two small monitors, on one screen or in a window.
 
 **This is a beta.** One person has used it on one DDJ-1000 and one Windows 11 computer. Please do not rely on it at a gig yet. No other controller works so far.
 
@@ -11,18 +11,31 @@ You need:
 - Windows 10 or 11 (64-bit) and a DDJ-1000 with its audio driver (ASIO)
 - Google Chrome, which shows the deck screens
 - a USB stick with playlists exported from rekordbox
-- two extra monitors. You can also open the screens in a browser.
+- a screen for the decks: two small extra monitors (1024 × 600 fits best), one extra monitor, or just your main screen
 
 1. Unpack the whole ZIP.
 2. Close rekordbox. Only one program can use the DDJ-1000 at a time.
 3. Connect the DDJ-1000 and the stick, then double-click `Start.cmd`. It checks everything first and tells you what is missing.
-4. To quit, double-click `Stop.cmd`.
+4. On the first start, a window asks which screen shows what. Click a screen to change it: left decks, right decks, both sides or nothing. Your extra monitors show their choice, so you see at once if left and right are the wrong way round.
+5. To quit, double-click `Stop.cmd`.
 
 `player.exe` is not signed, so Windows may warn you on the first start. If you prefer, build it yourself (see below).
 
-Decks on the wrong monitors? Run `Start.cmd -Swap` once. Without extra monitors, open `http://127.0.0.1:8790/?deck=1` and `?deck=2` in a browser. Messages and audio dropouts are written to `data\player.log`.
+`Setup.cmd` asks about the screens again, also while the player is running. On the main screen the decks open in a normal window, F11 makes it full screen. You can also open `http://127.0.0.1:8790/?deck=both` in a browser, or `?deck=1` and `?deck=2`. Messages and audio dropouts are written to `data\player.log`.
 
-The player never writes to your stick. Hot cues you set are gone when you quit.
+### Hot cues and your stick
+
+**The player does not change your stick** unless you switch that on. Hot cues you set or delete are kept on this computer in `data\hotcues.txt` and are back the next time you load the track. Delete that file to get back the ones from the stick.
+
+You can also have them saved to the stick:
+
+- Switch it on with `Start.cmd -SaveCuesToStick on`, off again with `Start.cmd -SaveCuesToStick off`. The choice is remembered, and `Start.cmd` tells you when it is on. If the player is running, run `Stop.cmd` first.
+- Hot cues that are still waiting in `data\hotcues.txt` are then written too.
+- It changes the two analysis files of a track (`ANLZ0000.DAT` and `.EXT`), the place where rekordbox puts hot cues when it exports. The untouched originals are copied to `data\stick-backup` first. To go back, copy them over the ones on the stick.
+- If the stick cannot be written, or Windows has marked it as damaged, the hot cues keep waiting on this computer.
+- **It has only been tested on copies of a stick**, never on a real one, on a CDJ or back in rekordbox. Make a full copy of your stick before you switch it on.
+
+Your rekordbox collection never changes. Exporting a track again replaces its hot cues on the stick.
 
 ## What works
 
@@ -31,28 +44,31 @@ The player never writes to your stick. Hot cues you set are gone when you quit.
 - Browsing playlists and loading tracks from the controller
 - Play, cue, tempo, scratching, nudging and backspins
 - Trim, EQ and channel faders
+- Setting and deleting hot cues, shown on the deck screens
 - Beat Sync, tempo range and Master Tempo
 - Slip Reverse
 - Beat FX. How they sound and which steps they offer is estimated, not compared with rekordbox.
 - Pictures on the jog displays
+- Level meters after the fader. rekordbox shows them before the fader, you can switch this in the settings.
 - Deck screens on two monitors, including layouts for two and four decks
+- The setup window for the screens
 
 **Built, but only checked by automatic tests or not confirmed on the controller yet**
 
 - Loops, beat loops, beat jump, quantize, slip and reverse
-- Hot cues, track search, crossfader and headphone cue
+- Hot cues that hold a loop, track search, crossfader and headphone cue
 - Key Sync and Key Reset
 - 4 Color FX. How they sound is estimated, not compared with rekordbox.
 - The curve of the EQ knobs between the two ends
 - The blinking of the loop and slip lamps
-- Level meters after the fader. rekordbox shows them before the fader, you can switch this in the settings.
+- Saving hot cues to the stick (off by default, see above). On copies, the files of 177 tracks came out identical to those of rekordbox.
 - Playing for several hours without a break
 
 **Missing**
 
 - AAC files (`.m4a`), memory cues, auto gain
 - Pad FX, Key Shift on the pads, sampler, recording, microphone effects
-- Saving hot cues to the stick
+- Hot cues in `exportLibrary.db`, the newer library that rekordbox also puts on the stick. Devices that only read that one will not show new hot cues, even with saving switched on.
 - Analysing new tracks. They have to come from a rekordbox export.
 - macOS, Linux and any other controller
 
@@ -67,6 +83,7 @@ Tests that need no controller (their output is in German):
 ```
 build\Release\pruefen.exe kern                 decks, timing, tempo and sound
 build\Release\pruefen.exe stick D:             decodes every track on the stick and compares it with its waveform
+build\Release\pruefen.exe hotcues D: WORKFOLDER   writes hot cues into copies of the analysis files
 node tests\oberflaeche.mjs D: WORKFOLDER       the whole player with an invisible Chrome
 ```
 

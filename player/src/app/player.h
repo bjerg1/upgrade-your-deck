@@ -3,12 +3,14 @@
 #include <array>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <thread>
 #include "../core/mixer.h"
 #include "../ddj/jogscreen.h"
 #include "../library/browse.h"
 #include "settings.h"
 #include "beatfx_ctl.h"
+#include "hotcues.h"
 
 struct DeckView {                               // was die Bedienseite über ein Deck weiß
     uint32_t id = 0;
@@ -65,6 +67,11 @@ public:
     DeckView view(int d) { std::lock_guard<std::mutex> l(mx); return view_[d]; }
     int master() const { return master_; }
 
+    // Hot Cues auf den Stick schreiben: Ordner für die Originale (leer = nie schreiben) und ob der Stick in Ordnung ist
+    std::string backup_dir;
+    std::function<bool(const std::string& root)> stick_ok;
+    std::function<void(const std::string&)> log;
+
     std::unique_ptr<Deck> deck[DECKS];
     Mixer mix;
     Library lib;
@@ -79,10 +86,21 @@ private:
     void run_load(const Job& j);
     void run_sync(double now);
     void fail(int d, const std::string& err);
+    Anlz read(const TrackInfo& t) { std::lock_guard<std::mutex> l(files_); return lib.anlz(t); }
+    bool write_cue();                           // Ladefaden: einen wartenden Hot Cue auf den Stick, false = später wieder
+    void tell(const std::string& s) { if (log && s != told_) log(s); told_ = s; }
     Browse browse_;
     DeckView view_[DECKS];
     Loading loading_[DECKS];
     SyncState sync_[DECKS];
+    HotCues hots_;
+    struct HotEdit { int d, pad, gen; double t; };
+    std::mutex files_;                          // Analysedateien: nicht lesen, während eine getauscht wird
+    bool flush_ = false;
+    double flush_at_ = 0;
+    std::string told_;
+    std::vector<std::string> refused_;          // Tracks, deren Dateien anders aufgebaut sind (nur Ladefaden)
+    std::vector<HotEdit> hot_edits_;            // gedrückt, aber vom Audiofaden noch nicht ausgeführt
     std::atomic<bool> sync_on_[DECKS]{}, key_on_[DECKS]{};
     std::atomic<int> layer_[2], master_{0}, zoom_{0};
     std::atomic<int> fast_[DECKS]{};

@@ -178,6 +178,7 @@ void Deck::st_block(int n, bool want, double conv)
 Deck::Deck(double rate) : st_(rate), st_in_(ST_IN * 2), fs_(rate)
 {
     for (auto& h : hot) h = -1;
+    for (auto& h : hot_end) h = -1;
     for (auto& t : trash_) t = nullptr;
 }
 
@@ -215,7 +216,7 @@ void Deck::apply(const Cmd& c)
         lon_ = rev_ = srev_ = shot_ = dev_ = false; lin_ = lout_ = -1;
         if (tr_) {
             p_ = tr_->cue * tr_->audio->sr;
-            for (int i = 0; i < HOTS; i++) hot[i] = tr_->hot[i];
+            for (int i = 0; i < HOTS; i++) { hot[i] = tr_->hot[i]; hot_end[i] = tr_->hot_out[i]; }
         } else for (auto& h : hot) h = -1;
         id = tr_ ? tr_->id : 0; dur = tr_ ? tr_->dur : 0; cue = tr_ ? tr_->cue : 0; loaded = tr_ != nullptr;
         return;
@@ -248,7 +249,7 @@ void Deck::apply(const Cmd& c)
     case HOT_DOWN:
         if (h < 0 || h >= HOTS) break;
         if (hot[h] < 0) {
-            tr_->hot_out[h] = lon_ ? lout_ : -1;            // im Loop gedrückt: der Hot Cue merkt sich den Loop
+            hot_end[h] = tr_->hot_out[h] = lon_ ? lout_ : -1;            // im Loop gedrückt: der Hot Cue merkt sich den Loop
             hot[h] = lon_ ? lin_ : clampv(snap(now), 0.0, tr_->dur);
             break;
         }
@@ -273,7 +274,7 @@ void Deck::apply(const Cmd& c)
         // bei Pause spielt der Hot Cue nur, solange das Pad gehalten wird
         if (hotprev_ && hot_i_ == h) { hotprev_ = false; jump(hot[h] >= 0 ? hot[h].load() : now); v_ = 0; }
         break;
-    case HOT_CLEAR: if (h >= 0 && h < HOTS) hot[h] = tr_->hot_out[h] = -1; break;
+    case HOT_CLEAR: if (h >= 0 && h < HOTS) hot[h] = hot_end[h] = tr_->hot_out[h] = -1; break;
     case SEEK: leave_loop(c.val); jump(clampv(c.val, 0.0, tr_->dur)); break;
     case NUDGE: {
         double to = now + c.val;

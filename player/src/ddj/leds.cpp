@@ -44,8 +44,9 @@ void Leds::update(double now, const DeckLeds d[4], const FxLeds& fx)
             put(p, (uint8_t)(0x60 + h), c); put((uint8_t)(p + 1), (uint8_t)(0x60 + h), c);
         }
         float db = k.level > 1e-4f ? 20 * log10f(k.level) : -80;
-        // gegen rekordbox gemessen: Track mit Spitzen bei 0 dB zeigt 94, bei -15 dB 72; Stufen zu 7,27
-        put((uint8_t)(0xB0 + i), 0x02, db < -60 ? 0 : (uint8_t)clampv((int)(floor((93 + db * 1.4) / 7.27 + 0.5) * 7.27), 0, 127));
+        // eine LED sind 7,27 und rund 3 dB, laute Tracks mit Trim in der Mitte kommen auf 94 (aus den Mitschnitten);
+        // darüber fortgesetzt: +9 dB sind 116, ab +12 dB die letzte
+        put((uint8_t)(0xB0 + i), 0x02, (uint8_t)clampv((int)((13 + floor(db / 3 + 0.5)) * 7.27), 0, 127));
     }
 }
 

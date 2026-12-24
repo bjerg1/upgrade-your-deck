@@ -1,7 +1,7 @@
 /* Beat FX: eine Einheit, wahlweise auf einem Kanal oder dem Master. Rechenkern aus dem Mixer des CDJ-Emulators,
  * erweitert auf die 14 Rasten des DDJ-1000. */
 #pragma once
-#include "dsp.h"
+#include "reverb.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,7 +17,7 @@ typedef struct {
     float roll_val;
     Delay dl[2], fl[2];
     float *roll[2];
-    Fdn rev;
+    Reverb rev;
     Allpass dif[2][3];
     BqCoef lpc, hpc, lcut;
     BqState lp[2], hp[2], lc[2];

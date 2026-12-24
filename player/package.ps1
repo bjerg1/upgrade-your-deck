@@ -6,7 +6,7 @@ $tmp = Join-Path $Out $name; $zip = "$tmp.zip"
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }; if (Test-Path $zip) { Remove-Item $zip -Force }
 New-Item -ItemType Directory -Force "$tmp\web", "$tmp\docs", "$tmp\licenses" | Out-Null
 Copy-Item $Exe "$tmp\player.exe"
-Copy-Item "$dir\Start.cmd", "$dir\Stop.cmd", "$dir\start.ps1", "$dir\stop.ps1", "$dir\windows.ps1", "$dir\README.md", "$dir\LICENSE" $tmp
+Copy-Item "$dir\Start.cmd", "$dir\Stop.cmd", "$dir\Setup.cmd", "$dir\start.ps1", "$dir\setup.ps1", "$dir\stop.ps1", "$dir\windows.ps1", "$dir\README.md", "$dir\LICENSE" $tmp
 foreach ($f in 'index.html', 'kern.js', 'live.js', 'ui.css') { Copy-Item "$dir\web\$f" "$tmp\web" }
 Copy-Item "$dir\docs\*.md" "$tmp\docs"
 Copy-Item "$dir\third_party\miniaudio-LICENSE" "$tmp\licenses\miniaudio.txt"

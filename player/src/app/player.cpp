@@ -2,12 +2,15 @@
 #include <algorithm>
 #include <cmath>
 #include "../ddj/leds.h"
+#include "../library/hotcue_file.h"
 
 static const double RANGE[4] = {6, 10, 16, 100};
 static const char* RANGE_NAME[4] = {"6", "10", "16", "WIDE"};
 static const uint8_t HOT_RGB[8][3] = {{0xff, 0, 0x17}, {0, 0xc4, 0xff}, {0x33, 0xff, 0}, {0x4d, 0, 0xff}, {0, 0xff, 0x30}, {0xff, 0x5e, 0}, {0, 0, 0xff}, {0xff, 0x8c, 0}};      // Farben, die rekordbox je Pad vergibt
 
-Player::Player(double rate, const std::string& dir) : mix((float)rate), settings(dir + "/settings.txt"), fx(mix), browse_(lib), run_id_((long)std::chrono::system_clock::now().time_since_epoch().count() & 0xFFFFFFF)
+static uint8_t pad_color(int p) { return cue_color(0, HOT_RGB[p][0], HOT_RGB[p][1], HOT_RGB[p][2]); }
+
+Player::Player(double rate, const std::string& dir) : mix((float)rate), settings(dir + "/settings.txt"), fx(mix), browse_(lib), hots_(dir + "/hotcues.txt"), run_id_((long)std::chrono::system_clock::now().time_since_epoch().count() & 0xFFFFFFF)
 {
     for (auto& d : deck) d = std::make_unique<Deck>(rate);
     layer_[0] = 0; layer_[1] = 1;
@@ -51,14 +54,74 @@ void Player::worker()
         Job j;
         {
             std::unique_lock<std::mutex> l(mx);
-            cv_.wait(l, [&] { return quit_ || !jobs_.empty(); });
+            cv_.wait(l, [&] { return quit_ || flush_ || !jobs_.empty(); });
             if (quit_) return;
+            if (jobs_.empty()) {                // Laden geht vor
+                l.unlock();
+                const bool ok = write_cue();
+                l.lock();
+                flush_ = false;
+                flush_at_ = now_s() + (ok ? 0 : 10);
+                continue;
+            }
             j = jobs_.front();
             jobs_.pop_front();
             for (auto& k : jobs_) if (k.d == j.d) { j.d = -1; break; }      // für dieses Deck wartet schon ein neuerer Auftrag
         }
         if (j.d >= 0) run_load(j);
     }
+}
+
+bool Player::write_cue()
+{
+    TrackInfo t;
+    HotCues::Cue c;
+    int pad = -1;
+    std::string root;
+    {
+        std::lock_guard<std::mutex> l(mx);
+        root = lib.root();
+        for (auto& [id, x] : lib.tracks()) {
+            auto* own = hots_.of(x.path);
+            if (!own || own->empty() || x.anlz.empty() || std::find(refused_.begin(), refused_.end(), x.path) != refused_.end()) continue;
+            t = x; pad = own->begin()->first; c = own->begin()->second;
+            break;
+        }
+    }
+    if (pad < 0) return false;
+    if (stick_ok && !stick_ok(root)) { tell("Hot cues are kept on this computer: Windows reports errors on the stick " + root + ". They will be written once it is repaired."); return false; }
+    FileCue f;
+    f.pad = pad + 1; f.on = c.in >= 0;
+    if (f.on) {
+        f.ms = (uint32_t)llround(c.in * 1000);
+        f.r = HOT_RGB[pad][0]; f.g = HOT_RGB[pad][1]; f.b = HOT_RGB[pad][2];
+        if (c.out > c.in) {
+            f.loop_ms = (uint32_t)llround(c.out * 1000);
+            Anlz a = read(t);
+            double bpm = t.bpm;
+            for (auto& b : a.beats) { if (b.ms > f.ms + 5) break; if (b.bpm100) bpm = b.bpm100 / 100.0; }
+            const double n = (c.out - c.in) * bpm / 60;
+            for (int k = 0; k < 10; k++) {      // 1 bis 512 Schläge oder 1/2 bis 1/512
+                if (fabs(n / (1 << k) - 1) < 0.01) { f.num = (uint16_t)(1 << k); f.den = 1; }
+                else if (k && fabs(n * (1 << k) - 1) < 0.01) { f.num = 1; f.den = (uint16_t)(1 << k); }
+            }
+        }
+    }
+    std::string err;
+    CueWrite r;
+    {
+        std::lock_guard<std::mutex> l(files_);
+        r = write_hot_cue(root + t.anlz, backup_dir + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
+    }
+    if (r == CueWrite::DONE) {
+        { std::lock_guard<std::mutex> l(mx); hots_.done(t.path, pad, c); }
+        told_.clear();
+        if (log) log(std::string("Hot cue ") + (char)('A' + pad) + (f.on ? " written to the stick: " : " deleted on the stick: ") + t.title);
+        return true;
+    }
+    tell("Hot cue not written to the stick (" + err + "), kept on this computer: " + t.title);
+    if (r == CueWrite::REFUSED) { refused_.push_back(t.path); return true; }
+    return false;
 }
 
 void Player::run_load(const Job& j)
@@ -69,7 +132,7 @@ void Player::run_load(const Job& j)
     auto job = decode_open(lib.file(ti), ti.dur, err);
     if (!job) return fail(j.d, "Not loaded: " + err);
     auto audio = decode_audio(job);
-    auto an = std::make_shared<Anlz>(lib.anlz(ti));
+    auto an = std::make_shared<Anlz>(read(ti));
     auto* t = new DeckTrack;
     t->audio = audio; t->id = j.id; t->dur = ti.dur;
     DeckView v;
@@ -87,7 +150,14 @@ void Player::run_load(const Job& j)
         if (c.hot < 1 || c.hot > HOTS) continue;
         t->hot[c.hot - 1] = c.ms / 1000.0;
         if (c.type == 2 && c.loop_ms > c.ms) t->hot_out[c.hot - 1] = c.loop_ms / 1000.0;
-        v.color[c.hot - 1] = c.colored ? cue_color(c.code, c.r, c.g, c.b) : cue_color(0, HOT_RGB[c.hot - 1][0], HOT_RGB[c.hot - 1][1], HOT_RGB[c.hot - 1][2]);
+        v.color[c.hot - 1] = c.colored ? cue_color(c.code, c.r, c.g, c.b) : pad_color(c.hot - 1);
+    }
+    {
+        std::lock_guard<std::mutex> l(mx);
+        if (auto* own = hots_.of(ti.path)) for (auto& [p, c] : *own) {      // selbst gesetzte und gelöschte gehen vor
+            t->hot[p] = c.in; t->hot_out[p] = c.out;
+            v.color[p] = c.in < 0 ? 0 : pad_color(p);
+        }
     }
     if (mem >= 0) t->cue = mem;                 // wie am CDJ: der erste Memory Cue, sonst der erste Beat
     std::thread ready([&] {                     // Deck freigeben, sobald genug zum Abspielen da ist
@@ -147,8 +217,10 @@ void Player::hot(int d, int pad, bool down, bool shift)
     if (pad < 0 || pad >= HOTS) return;
     std::lock_guard<std::mutex> l(mx);
     if (!view_[d].id) return;
+    const bool empty = deck[d]->hot[pad] < 0;
+    if (down && shift != empty) hot_edits_.push_back({d, pad, view_[d].gen, now_s()});
     if (shift) { if (down) { deck[d]->send(Deck::HOT_CLEAR, pad); view_[d].color[pad] = 0; } return; }
-    if (down && deck[d]->hot[pad] < 0) view_[d].color[pad] = cue_color(0, HOT_RGB[pad][0], HOT_RGB[pad][1], HOT_RGB[pad][2]);
+    if (down && empty) view_[d].color[pad] = pad_color(pad);
     deck[d]->send(down ? Deck::HOT_DOWN : Deck::HOT_UP, pad);
 }
 void Player::track_search(int d, int dir)
@@ -279,6 +351,14 @@ void Player::tick(double now)
     for (int d = 0; d < DECKS; d++) if (int f = fast_[d]) deck[d]->send(Deck::NUDGE, f * 0.3);
     std::lock_guard<std::mutex> l(mx);
     browse_.tick(now);
+    for (size_t i = 0; i < hot_edits_.size();) {
+        auto& e = hot_edits_[i];
+        if (now - e.t < 0.1) { i++; continue; }
+        if (view_[e.d].gen == e.gen && deck[e.d]->id == view_[e.d].id) hots_.set(view_[e.d].info.path, e.pad, {deck[e.d]->hot[e.pad], deck[e.d]->hot_end[e.pad]});
+        hot_edits_.erase(hot_edits_.begin() + i);
+        flush_at_ = 0;
+    }
+    if (!backup_dir.empty() && !flush_ && jobs_.empty() && now >= flush_at_ && !hots_.all().empty() && !lib.tracks().empty()) { flush_ = true; flush_at_ = now + 10; cv_.notify_all(); }
     for (auto& x : loading_) if (!x.err.empty() && now - x.t > 7) x = {};
     auto live = [&](int d) { return deck[d]->playing && mix.par.fader[d] > 0.02f; };
     int m = master_;
@@ -302,7 +382,9 @@ std::string Player::state_json(double now)
         DeckView& v = view_[i];
         double at, tp = k.tempo, pos = k.where(at);
         if (i) d += ",", u += ",", ld += ",";
-        d += "{\"time\":" + num(pos, 4) + ",\"stamp\":" + num(at, 4) + ",\"track\":" + std::to_string(k.id) + ",\"title\":" + jstr(v.info.title) + ",\"artist\":" + jstr(v.info.artist) +
+        std::string hc;
+        for (int h = 0; h < HOTS; h++) hc += (h ? "," : "") + (k.hot[h] < 0 ? std::string("0") : "[" + num(k.hot[h]) + "," + num(std::max(0.0, k.hot_end[h].load())) + "]");
+        d += "{\"hot\":[" + hc + "],\"time\":" + num(pos, 4) + ",\"stamp\":" + num(at, 4) + ",\"track\":" + std::to_string(k.id) + ",\"title\":" + jstr(v.info.title) + ",\"artist\":" + jstr(v.info.artist) +
              ",\"playing\":" + (k.playing ? "true" : "false") + ",\"rate\":" + num(tp, 5) + ",\"tempo\":" + num(tp, 5) + ",\"obpm\":" + num(v.info.bpm, 2) + ",\"dur\":" + num(k.dur, 2) + ",\"mt\":" + (k.master_tempo ? "true" : "false") + ",\"ks\":" + (key_on_[i] ? "true" : "false") + ",\"shift\":" + std::to_string(k.key) + ",\"key\":" + jstr(k.key ? jog::key_name(jog::key_shift(jog::key_code(v.info.key), k.key)) : "") + "}";
         u += "{\"bpm\":" + num(v.info.bpm * tp, 2) + ",\"pct\":" + num((tp - 1) * 100, 2) + ",\"range\":\"" + RANGE_NAME[v.range] + "\",\"loop\":" + (k.loop_on ? "[" + num(k.loop_in, 3) + "," + num(k.loop_out, 3) + "]" : "null") + ",\"sync\":" + (sync_[i].on ? "true" : "false") + ",\"pos\":" + num(pos, 3) + ",\"dur\":" + num(k.dur, 2) + ",\"t\":" + num(now, 3) + "}";
         Loading& x = loading_[i];
@@ -331,7 +413,7 @@ std::string Player::track_json(uint32_t id)
 {
     TrackInfo t;
     { std::lock_guard<std::mutex> l(mx); auto p = lib.track(id); if (!p) return ""; t = *p; }
-    Anlz a = lib.anlz(t);
+    Anlz a = read(t);
     std::string n, b, m, c;
     for (auto& x : a.beats) { n += (n.empty() ? "" : ",") + std::to_string(x.n); b += (b.empty() ? "" : ",") + std::to_string(x.bpm100); m += (m.empty() ? "" : ",") + std::to_string(x.ms); }
     for (auto& x : a.cues) {
@@ -347,7 +429,7 @@ std::string Player::mini_json(uint32_t id)      // kleine Übersicht für eine L
 {
     TrackInfo t;
     { std::lock_guard<std::mutex> l(mx); auto p = lib.track(id); if (!p) return ""; t = *p; }
-    Bytes w = lib.anlz(t).pwv7, o;
+    Bytes w = read(t).pwv7, o;
     const int N = 220;
     size_t n = w.size() / 3;
     if (n) {

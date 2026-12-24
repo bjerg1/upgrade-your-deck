@@ -64,7 +64,7 @@ public:
     }
     std::atomic<bool> playing{false}, loaded{false}, at_cue{true}, scratching{false}, cueing{false};
     std::atomic<uint32_t> id{0};
-    std::atomic<double> hot[HOTS];              // < 0 = leer
+    std::atomic<double> hot[HOTS], hot_end[HOTS];       // < 0 = leer; Ende nur, wenn der Hot Cue ein Loop ist
     std::atomic<double> loop_in{-1}, loop_out{-1};
     std::atomic<bool> loop_on{false}, slip{false}, slipping{false}, quantize{true}, vinyl{true}, reverse{false}, master_tempo{true};
     std::atomic<int> key{0};                    // Verschiebung in Halbtönen

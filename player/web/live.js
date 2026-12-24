@@ -1,7 +1,8 @@
 // ============================================================================
 //  Live-Daten vom Player. Aufruf: /?deck=1 bzw. deck=2 (1 = Monitor für Deck 1/3, 2 = für 2/4)
+//  oder deck=both: beide Seiten auf einem Bildschirm, statt „ein Deck“ dann „geteilt“
 // ============================================================================
-const SIDE = new URLSearchParams(location.search).get('deck') === '2' ? 1 : 0;
+const DECK = new URLSearchParams(location.search).get('deck'), SIDE = DECK === '2' ? 1 : 0, GETEILT = { solo: 'duo', dual: 'quad' };
 document.body.classList.add('live');
 let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, zoomSeen, shape = '';
 const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null, nach: 0, ldTitel: '' }));
@@ -12,6 +13,13 @@ const TC = new Map(), ver = () => '?r=' + (ST && ST.run || 0);
 function getTrack(id) {
   if (!TC.has(id)) { TC.set(id, fetch('/track/' + id + ver()).then(r => r.ok ? r.json() : null).catch(() => null).then(j => { if (!j || j.error || !j.pwv5) TC.delete(id); if (!j || j.error) return null; const cover = j.cover ? `/cover/${id}${ver()}` : ''; return bild(cover).then(() => makeTrack({ ...j, cover })); })); if (TC.size > 8) TC.delete(TC.keys().next().value); }
   return TC.get(id);
+}
+// Hot Cues, wie sie gerade im Deck stehen: unveränderte behalten die Farbe vom Stick, neue bekommen die des Pads
+const PAD = ['255,0,23', '0,196,255', '51,255,0', '77,0,255', '0,255,48', '255,94,0', '0,0,255', '255,140,0'];
+function ownCues(v, hot) {
+  const raw = v.raw || v, cues = raw.cues.filter(c => !c.n);
+  hot.forEach((h, i) => { if (!h) return; const n = String.fromCharCode(65 + i), o = raw.cues.find(c => c.n === n && Math.abs(c.s - h[0]) < .002); cues.push(o || { n, s: h[0], e: h[1] > h[0] ? h[1] : 0, c: `rgb(${PAD[i]})` }); });
+  return { ...raw, raw, cues: cues.sort((a, b) => a.s - b.s) };
 }
 const MINI = new Map();
 const miniOf = id => again => { if (!id) return null; if (!MINI.has(id)) { MINI.set(id, null); fetch('/mini/' + id + ver()).then(r => r.json()).then(j => { MINI.set(id, bytes(j.w)); again(); }).catch(() => MINI.delete(id)); if (MINI.size > 400) MINI.delete(MINI.keys().next().value); } else if (!MINI.get(id)) setTimeout(() => MINI.get(id) && again(), 250); return MINI.get(id); };
@@ -61,11 +69,12 @@ function take(st) {
     if (Number.isFinite(d.time) && d.time !== p.last) { p.last = d.time; const q = p.u ? p.u.loop : u && u.loop && d.time > u.loop[0] - .05 && d.time < u.loop[1] + .1 ? u.loop : null; sample(p.tr, d.stamp || st.t, d.time, d.tempo || d.rate || 1, q); }
     if (d.track !== p.failed) p.failed = 0;
     if (!hold && d.track > 0 && d.title && d.track !== p.track && d.track !== p.loading && d.track !== p.failed) { const id = d.track; p.loading = id; getTrack(id).then(t => { if (p.loading !== id) return; p.loading = 0; if (t) { k.v = t; p.track = id; if (lib) drawLib(); } else p.failed = id; }); }
+    if (p.track && p.track === d.track && d.hot && (k.v !== p.hv || p.hk !== d.hot.join('|'))) { p.hk = d.hot.join('|'); k.v = p.hv = ownCues(k.v, d.hot); }
     if (!(d.track > 0)) { p.loading = 0; if (p.track) { p.track = 0; k.v = NT; } }
   }
   const z = st.zoom || 0; if (zoomSeen !== undefined && z !== zoomSeen) zoomStep(zoomSeen - z); zoomSeen = z;      // SHIFT+BROWSE am DDJ: rechts = hinein
   if (st.master >= 0 && st.master < 4) MASTER = st.master;
-  const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = v; setOpen = !!open; si = r || 0; paint(); }
+  const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = DECK === 'both' && GETEILT[v] || v; setOpen = !!open; si = r || 0; paint(); }
   const ly = (st.layer || [1, 2]).map(x => x - 1), b = st.browse || {}; act = ly[SIDE]; acts = view === 'solo' || view === 'dual' ? [act] : ly; if (lib && !b.open) ziel = null; lib = !!b.open;
   const sh = [view, act, acts, MASTER, lib, setOpen, SRC.decks()].join('|'); if (neu || sh !== shape) { shape = sh; advance(performance.now()); build(); }
   if (lib && b.seq !== libSeq && !libBusy) { libBusy = true; fetch('/browse').then(r => r.json()).then(x => { libData = x; libSeq = b.seq; if (lib) drawLib(); }).catch(() => {}).finally(() => { libBusy = false; }); }

@@ -7,18 +7,22 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const [stick, tmp] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = 18791, CDP = 19337, U = `http://127.0.0.1:${PORT}`;
 mkdirSync(tmp, { recursive: true }); rmSync(join(tmp, 'chrome'), { recursive: true, force: true });
-const player = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--web', join(HERE, '../web'), '--port', PORT, '--stick', stick, '--data', join(tmp, 'daten'), '--jog-log', join(tmp, 'jog.bin')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const player = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--stick-read-only', '--web', join(HERE, '../web'), '--port', PORT, '--stick', stick, '--data', join(tmp, 'daten'), '--jog-log', join(tmp, 'jog.bin')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 player.stdout.on('data', d => process.stdout.write('  [player] ' + d));
 let weg = false; player.on('exit', () => { weg = true; });
 await wait(700); if (weg) { console.log('Player startet nicht'); process.exit(1); }
 const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${join(tmp, 'chrome')}`, '--no-first-run', '--window-size=1024,600', '--mute-audio', 'about:blank'], { stdio: 'ignore', windowsHide: true });
 let bad = 0; const check = (ok, t, x = '') => { console.log(`  ${ok ? 'ok    ' : 'FEHLER'}  ${t}${x !== '' ? ': ' + x : ''}`); if (!ok) bad++; };
+// Chrome zeichnet nur den Tab, der vorn ist
+let oben = null; const vorn = async send => { if (oben === send) return; oben = send; await send('Page.bringToFront'); await wait(250); };
+// ein Bild kann misslingen, während die Seite gerade umbaut: dann noch einmal
+const bild = async send => { for (let i = 0; ; i++) { const m = await send('Page.captureScreenshot', { format: 'png' }); if (m.result?.data) return m.result.data; if (i > 4) throw new Error('kein Bild: ' + JSON.stringify(m.error)); console.log('    Bild noch einmal:', m.error?.message); await wait(300); } };
 async function page(url) {
   for (let i = 0; ; i++) { try { const t = await (await fetch(`http://127.0.0.1:${CDP}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json(); const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
     let n = 0; const P = new Map(), errors = []; ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { P.get(m.id)?.(m); P.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); };
     const send = (method, params = {}) => new Promise(r => { P.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
     await send('Runtime.enable'); await send('Page.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 600, deviceScaleFactor: 1, mobile: false });
-    return { errors, js: async x => (await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true })).result?.result?.value, shot: async f => writeFileSync(join(tmp, f), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')) }; }
+    return { errors, js: async x => (await vorn(send), await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true })).result?.result?.value, shot: async f => writeFileSync(join(tmp, f), Buffer.from((await vorn(send), await bild(send)), 'base64')) }; }
   catch (e) { if (i > 40) throw e; await wait(250); } }
 }
 const post = (p, o) => fetch(U + p, { method: 'POST', body: JSON.stringify(o) }), midi = (...m) => post('/sim', { midi: m.join('') }), state = async () => { const r = await fetch(U + '/events'), rd = r.body.getReader(); let s = ''; while (!s.includes('\n\n')) s += Buffer.from((await rd.read()).value).toString(); rd.cancel(); return JSON.parse(s.slice(6, s.indexOf('\n\n'))); };
@@ -80,8 +84,16 @@ try {
   if ((await state()).decks[0].time > 1) { await midi('905e7f'); await wait(150); } await midi('905e7f'); await wait(1500); s = await state(); check(s.decks[0].track === alt, 'am Anfang zurück: voriger Track', s.decks[0].title); await midi('900b7f'); await wait(200);
   await midi('900c7f'); await wait(60); await midi('900c00'); await wait(200); s = await state(); check(!s.decks[0].playing, 'CUE hält an'); const cue = s.decks[0].time;
   await midi('97047f'); await midi('970400'); await midi('900b7f'); await wait(600); await midi('97047f'); await wait(100); s = await state(); check(s.decks[0].time - cue < 0.3, 'Pad 5: Hot Cue gesetzt und angesprungen');
+  // Hot Cue auf den Monitoren, nach dem Neuladen und nach dem Löschen
+  const pads = () => a.js("D[0].v.cues.filter(c => c.n).map(c => c.n + c.s.toFixed(2)).join(' ')"), hat = x => x.split(' ').find(y => y[0] === 'E'), wo = 'E' + s.decks[0].hot[4][0].toFixed(2);
+  check(hat(await pads()) === wo, 'Hot Cue E steht auf dem Monitor', await pads()); await a.shot('9-hotcue.png');
+  await midi('900b7f'); await midi('900c7f', '900c00'); await wait(200); const id = (await state()).decks[0].track;
+  await midi('905f7f'); await wait(1500); const weg2 = (await state()).decks[0].track !== id; await midi('905e7f'); await wait(1500); s = await state();
+  check(weg2 && s.decks[0].track === id && s.decks[0].hot[4] && 'E' + s.decks[0].hot[4][0].toFixed(2) === wo && hat(await pads()) === wo, 'nach dem Neuladen ist er noch da', await pads());
+  await midi('98047f', '980400'); await wait(300); check(!(await state()).decks[0].hot[4] && !hat(await pads()), 'SHIFT + Pad löscht ihn');
   await midi('96467f'); await wait(100); check(!(await state()).loading[0], 'LOAD ohne offene Library tut nichts Falsches');
-  await midi('96687f'); await wait(500); s = await state(); check(s.ui.view === 'dual', 'SHIFT+VIEW: zwei Decks je Monitor'); await a.shot('6-zwei.png'); await midi('96687f');
+  await midi('96687f'); await wait(500); s = await state(); check(s.ui.view === 'dual', 'SHIFT+VIEW: zwei Decks je Monitor'); await a.shot('6-zwei.png'); await midi('96687f'); await wait(300);
+  const c = await page(U + '/?deck=both'); await wait(1500); check(await c.js("view === 'duo' && document.querySelectorAll('.deck').length === 2 && document.documentElement.scrollWidth <= innerWidth") && (await state()).ui.view === 'solo', 'deck=both: beide Seiten auf einem Bildschirm'); await c.shot('8-beide.png'); check(!c.errors.length, 'deck=both ohne Skriptfehler', c.errors[0] || '');
   await midi('96657f'); const zeilen = await a.js("(SRC.openSet?.(true), 1)"); await wait(400); await a.shot('7-einstellungen.png'); check(await a.js("[...document.querySelectorAll('.sr')].every(r => r.getBoundingClientRect().bottom <= 600)") && await a.js("document.querySelectorAll('.sr').length") === 9, 'Einstellungen passen auf den Monitor');
   const st = await (await fetch(U + '/status')).json(); console.log('   ', JSON.stringify(st)); check(st.over <= 2, 'Ton rechtzeitig berechnet, zu spät', st.over);
   check(!a.errors.length && !b.errors.length, 'keine Skriptfehler', [...a.errors, ...b.errors].slice(0, 2).join(' / '));

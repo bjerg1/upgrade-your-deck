@@ -1,6 +1,7 @@
 // Startpunkt unter Windows: verbindet den Player mit DDJ-1000, ASIO und den Monitoren.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winioctl.h>
 #include <mmsystem.h>
 #include <xmmintrin.h>
 #include <cstring>
@@ -32,6 +33,19 @@ static void render(float* out, int nch, int n)
 }
 static BOOL WINAPI on_ctrl(DWORD) { g_quit = true; Sleep(3000); return TRUE; }
 
+// Hat Windows auf dem Laufwerk Fehler vermerkt (nach Abziehen ohne Auswerfen)? Dann nicht darauf schreiben.
+static bool volume_ok(const std::string& root)
+{
+    std::error_code e;
+    fs::path p = fs::absolute(upath(root + "/"), e).root_name();
+    HANDLE h = CreateFileW((L"\\\\.\\" + p.wstring()).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_ACCESS_DENIED;        // feste Platten: ohne Adminrechte keine Auskunft
+    ULONG f = 0;
+    DWORD n = 0;
+    const BOOL ok = DeviceIoControl(h, FSCTL_IS_VOLUME_DIRTY, nullptr, 0, &f, sizeof f, &n, nullptr);
+    CloseHandle(h);
+    return ok && !(f & VOLUME_IS_DIRTY);
+}
 static std::string find_stick()
 {
     DWORD m = GetLogicalDrives();
@@ -58,16 +72,17 @@ int main(int argc, char** argv)
     { std::error_code e; if (!fs::exists(upath(root + "/web"), e)) root += "/../.."; }
     std::string stick, web = root + "/web", data = root + "/data", joglog;
     int port = 8790;
-    bool dry = false;
+    bool dry = false, stick_ro = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
         if (a == "--no-ddj") dry = true;
         else if (a == "--stick") { stick = v; i++; }
+        else if (a == "--stick-read-only") stick_ro = true;
         else if (a == "--port") { port = atoi(v.c_str()); i++; }
         else if (a == "--web") { web = v; i++; }
         else if (a == "--data") { data = v; i++; }
         else if (a == "--jog-log") { joglog = v; i++; }
-        else { printf("Options: --stick D:  --port 8790  --no-ddj  --web FOLDER  --data FOLDER\n"); return a == "--help" ? 0 : 2; }
+        else { printf("Options: --stick D:  --port 8790  --stick-read-only  --no-ddj  --web FOLDER  --data FOLDER\n"); return a == "--help" ? 0 : 2; }
     }
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCtrlHandler(on_ctrl, TRUE);
@@ -92,6 +107,19 @@ int main(int argc, char** argv)
     }
     Player pl(g_rate, data);
     g_player = &pl;
+    pl.log = say;
+    pl.stick_ok = [](const std::string& r) { return volume_ok(r); };
+    // Auf den Stick geschrieben wird nur, wenn es jemand ausdrücklich eingeschaltet hat (Start.cmd -SaveCuesToStick on)
+    std::string save_cues;
+    { std::ifstream f(upath(data + "/save-cues-to-stick.txt")); f >> save_cues; }
+    if (!stick_ro && save_cues == "on") {
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        char b[40];
+        snprintf(b, sizeof b, "/stick-backup/%04d-%02d-%02d_%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        pl.backup_dir = data + b;
+        say("Saving hot cues to the stick is on, originals go to data" + std::string(b));
+    }
     Control ctl(pl);
     JogOut jogs(pl);
     Handshake hs([](const uint8_t* m, int n) { ddj_sysex(m, n); });

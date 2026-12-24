@@ -1,4 +1,5 @@
 # Finds, places and closes the windows on the extra monitors. Used by start.ps1 and stop.ps1.
+# The windows are found by their address, so those of another copy of the player are closed too.
 if (-not ('Screens' -as [type])) { Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public class Screens {
@@ -18,11 +19,11 @@ public class Screens {
     SetThreadDpiAwarenessContext(old); return o; }
   public static IntPtr Find(uint pid) { IntPtr f = IntPtr.Zero;
     EnumWindows(delegate(IntPtr h, IntPtr l) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && GetWindowTextLength(h) > 0) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
-  // above the taskbar, which is always on top itself
-  public static bool Place(IntPtr h, int[] m) { var old = SetThreadDpiAwarenessContext((IntPtr)(-4));
-    SetWindowPos(h, (IntPtr)(-1), m[0], m[1], m[2], m[3], 0x30); System.Threading.Thread.Sleep(300); RECT r; GetWindowRect(h, out r);
-    SetThreadDpiAwarenessContext(old); return r.L == m[0] && r.T == m[1] && r.R - r.L == m[2] && r.B - r.T == m[3]; }
+  public static bool At(IntPtr h, int[] m) { var old = SetThreadDpiAwarenessContext((IntPtr)(-4)); RECT r; GetWindowRect(h, out r); SetThreadDpiAwarenessContext(old); return r.L == m[0] && r.T == m[1] && r.R - r.L == m[2] && r.B - r.T == m[3]; }
+  // full screen goes above the taskbar, which is always on top itself
+  public static bool Place(IntPtr h, int[] m, bool top) { var old = SetThreadDpiAwarenessContext((IntPtr)(-4));
+    SetWindowPos(h, (IntPtr)(top ? -1 : -2), m[0], m[1], m[2], m[3], 0x30); SetThreadDpiAwarenessContext(old); return true; }
 }
 "@ }
-function Get-DeckWindow([string]$dir, [int]$deck) { Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$dir\data\chrome\deck$deck") -and -not $_.CommandLine.Contains('--type=') } | Select-Object -First 1 }
-function Stop-DeckWindows([string]$dir) { foreach ($d in 1, 2) { $p = Get-DeckWindow $dir $d; if ($p) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 } } }
+function Get-DeckWindow([string]$url, [string]$deck) { Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("--app=$url/?deck=$deck") -and -not $_.CommandLine.Contains('--type=') } }
+function Stop-DeckWindows([string]$url) { $p = @(Get-DeckWindow $url ''); foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }; if ($p) { Start-Sleep -Milliseconds 500 } }
