@@ -1,16 +1,15 @@
 # Startet die CDJ-Anzeige: Live-Bruecke zu rekordbox 7.2.8 + je ein Vollbild-Fenster auf den beiden kleinen Monitoren.
 # Aufruf:  powershell -ExecutionPolicy Bypass -File start-cdj-display.ps1   [-Swap]   (-Swap = Deck 1 und 2 tauschen die Monitore, wird gemerkt; erneut -Swap tauscht zurueck)
-param([switch]$Swap, [switch]$NurNachVorn)
+param([switch]$Swap, [switch]$AllScreens, [switch]$NurNachVorn)
 $dir = $PSScriptRoot
 $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public class CdjWin {
-  public delegate bool EW(IntPtr h, IntPtr l); public delegate bool EM(IntPtr m, IntPtr d, ref RECT r, IntPtr l);
+  public delegate bool EW(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr v);
   [DllImport("user32.dll")] static extern bool EnumWindows(EW p, IntPtr l);
-  [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr a, IntPtr b, EM p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
@@ -18,10 +17,6 @@ public class CdjWin {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int e, uint f);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-  // Nebenmonitore in echten Pixeln (Hauptmonitor = 0,0), von links nach rechts
-  public static List<int[]> Small() { SetThreadDpiAwarenessContext((IntPtr)(-4)); var o = new List<int[]>();
-    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr d, ref RECT r, IntPtr l) { if (r.L != 0 || r.T != 0) o.Add(new int[] { r.L, r.T, r.R - r.L, r.B - r.T }); return true; }, IntPtr.Zero);
-    o.Sort(delegate(int[] a, int[] b) { return a[0].CompareTo(b[0]); }); return o; }
   public static IntPtr Find(uint pid) { IntPtr f = IntPtr.Zero;
     EnumWindows(delegate(IntPtr h, IntPtr l) { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && GetWindowTextLength(h) > 0) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
   // ueber die Windows-Taskleiste heben (die liegt selbst "immer im Vordergrund")
@@ -45,11 +40,13 @@ if (-not $up) {
 }
 
 # 2) Pro kleinem Monitor ein eigenes Chrome-Fenster (eigenes Profil) im Kiosk-Vollbild, danach fest platzieren und pruefen
-$small = [CdjWin]::Small()
+. "$dir\monitore.ps1"
+$mon = Get-DeckMonitore ([CdjMon]::All()) -AllScreens:$AllScreens
+$small = @($mon.Decks | ForEach-Object { , @($_.X, $_.Y, $_.W, $_.H) })
 $swapFile = "$dir\monitore-getauscht.txt"
 if ($Swap) { if (Test-Path $swapFile) { Remove-Item $swapFile } else { Set-Content $swapFile 'swapped' } }
 if ((Test-Path $swapFile) -and $small.Count -ge 2) { $small = @($small[1], $small[0]) }
-if ($small.Count -lt 2) { Write-Host "Only $($small.Count) extra monitor(s) found" }
+if ($small.Count -lt 2 -and -not $mon.Ohne) { Write-Host "Only $($small.Count) extra monitor(s) found" }
 for ($i = 0; $i -lt [Math]::Min(2, $small.Count); $i++) {
   $deck = $i + 1; $m = $small[$i]
   $old = Get-DeckChrome $deck

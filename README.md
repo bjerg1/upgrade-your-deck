@@ -10,7 +10,7 @@ rekordbox keeps doing what it does best: audio, mixing and the controller. This 
 > This is a working personal setup, published so that others can build on it. It is **not** a finished product. It was built for exactly one combination: **Windows, rekordbox 7.2.8 and a DDJ-1000**. If you use something else, expect to change code.
 
 > [!CAUTION]
-> **rekordbox must stay open and visible, and its library must be open.** This is the most important rule. The bridge finds your tracks by looking at the rekordbox window. If that window is minimized, too small or showing something else, browsing and loading fail. **SoundCloud and other streaming sources are especially sensitive and often do not work.** Please read [Before you play](#before-you-play).
+> **rekordbox must stay open, and its library must be open.** This is the most important rule. The bridge finds your tracks by looking at the rekordbox window. If that window is minimized, too small or showing something else, browsing and loading fail. **SoundCloud and other streaming sources are especially sensitive and often do not work.** Please read [Before you play](#before-you-play).
 
 ## What it does
 
@@ -52,7 +52,8 @@ The details, including the decoded USB reports, are in **[docs/HOW-IT-WORKS.md](
 
 **Hardware**
 - Pioneer DJ DDJ-1000
-- Two extra monitors. The layout is made for 1024 × 600 (7 inch), other sizes scale
+- Two small monitors. The layout is made for 1024 × 600 (7 inch), other sizes scale
+- A Windows laptop, or a PC with its own monitor. A mini PC with only the two small monitors should work too, see [below](#without-a-laptop-screen)
 
 **Software**
 - Windows 10 or 11, rekordbox **7.2.8** in the default folder, Google Chrome
@@ -76,6 +77,23 @@ powershell -ExecutionPolicy Bypass -File bridge\start-cdj-display.ps1 -Swap
 
 To quit, double-click **`Stop.cmd`**.
 
+### Without a laptop screen
+
+rekordbox can run behind the deck windows, so a mini PC with only the two small monitors should be enough. If Windows finds no more than two monitors and all of them are small (up to 1280 × 800), `Start.cmd` uses all of them for the decks and places rekordbox behind them, across both.
+
+**Set the scaling of both monitors to 100 % in Windows.** rekordbox cannot be made smaller than 768 pixels in height at 100 %. With a higher scaling the library does not fit on a 600 pixel screen, and the bridge can only read what is on the screen.
+
+If your monitors report a higher resolution, start it like this:
+
+```powershell
+.\Start.cmd -AllScreens
+```
+
+You still need a mouse and keyboard, or remote access, to confirm the Windows prompt and to open your sources in rekordbox.
+
+> [!NOTE]
+> This mode is new and has not been tested on a real mini PC yet. A first test with 150 % scaling failed because the library did not fit. 100 % is not tested yet. If you try it, please open an issue and tell me how it went.
+
 > [!WARNING]
 > **`Start.cmd` changes your personal DDJ-1000 mapping in rekordbox.** BROWSE, BACK, VIEW and LOAD are switched off there, because the bridge takes them over. Without the bridge these buttons do nothing.
 >
@@ -98,7 +116,7 @@ To quit, double-click **`Stop.cmd`**.
 
 The decks and waveforms run on their own. **The library and loading depend on the rekordbox window.** Check this every time:
 
-1. **Leave rekordbox open.** Do not minimize it and do not put a rekordbox dialog in front.
+1. **Leave rekordbox open.** Other windows may cover it, but do not minimize it and do not put a rekordbox dialog in front.
 2. **Use the large library view.** Click into rekordbox and press SPACE if the library is small.
 3. **Open the source once by hand in rekordbox.** For the USB stick, open its playlists. For SoundCloud, log in and open one of your playlists there.
 4. **Sort the track list by #.** With another sorting the bridge cannot find the row.
