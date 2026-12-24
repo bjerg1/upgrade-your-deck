@@ -1,0 +1,29 @@
+name: Controller
+description: Ask for a controller or help to add one
+labels: [controller]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Which model?
+    validations: { required: true }
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Does it need its own driver on Windows?
+      options: ["Yes", "No", "I do not know"]
+  - type: input
+    id: midi
+    attributes:
+      label: Link to the list of MIDI messages
+      description: Optional
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      options: [I can test at home, I can write code, Both, Just asking]
+    validations: { required: true }
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?

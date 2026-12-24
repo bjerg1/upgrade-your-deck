@@ -1,0 +1,29 @@
+name: Something does not work
+description: A bug in the player or in the bridge
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [Player (without rekordbox), Bridge (with rekordbox)]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The name of the ZIP file, or the date of your download
+  - type: input
+    id: setup
+    attributes:
+      label: Controller and Windows version
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Optional. Please check it first, it can contain track names and folder names.
