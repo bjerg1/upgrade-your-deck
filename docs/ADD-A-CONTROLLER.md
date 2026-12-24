@@ -14,16 +14,14 @@ The player supports the DDJ-1000 only. You can help with another one in two ways
 
 ## You write code
 
-A controller consists of four parts. The first three are needed to play.
+The decks, the mixer, the effects, the library and the screens do not know which controller is connected. You only need to adapt these parts:
 
-| Part | What it does | Where the DDJ-1000 version is |
-|---|---|---|
-| Buttons, knobs, faders | Turns MIDI messages into actions such as "play deck 1" | [`player/src/app/control.cpp`](../player/src/app/control.cpp) |
-| Jog wheels | Position and touch. The DDJ-1000 sends them over HID, many others over MIDI | [`player/src/platform/win/ddj_win.cpp`](../player/src/platform/win/ddj_win.cpp) |
-| Sound output | Master on channels 1 and 2, headphones on 3 and 4, over ASIO | [`player/src/platform/win/asio_out.cpp`](../player/src/platform/win/asio_out.cpp) |
-| Lamps and displays | Optional. You can play without them | [`player/src/ddj`](../player/src/ddj) |
+1. **Buttons, knobs and faders:** which MIDI message does what
+2. **Jog wheels:** position and touch
+3. **Sound output:** master and headphones
+4. **Lamps and displays:** optional, you can play without them
 
-You do not need to touch the decks, the mixer, the library or the screens.
+[This list](../player/docs/other-controllers.md) names the files and functions for each part.
 
 ### A good order
 

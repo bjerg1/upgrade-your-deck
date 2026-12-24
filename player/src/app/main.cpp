@@ -1,0 +1,258 @@
+// Startpunkt unter Windows: verbindet den Player mit DDJ-1000, ASIO und den Monitoren.
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmsystem.h>
+#include <xmmintrin.h>
+#include <cstring>
+#include <thread>
+#include "../ddj/handshake.h"
+#include "../ddj/leds.h"
+#include "../ddj/fxscreen.h"
+#include "../platform/win/asio_out.h"
+#include "../platform/win/ddj_win.h"
+#include "../ui/server.h"
+#include "control.h"
+#include "jogout.h"
+
+static std::atomic<bool> g_quit{false};
+static Player* g_player;
+static double g_rate = 44100;
+
+static double block_time(int n)         // Zeit des Blocks, vom Zittern der Aufrufe befreit
+{
+    static double t = 0;
+    double now = now_s(), e = now - (t + n / g_rate);
+    return t = fabs(e) > 0.05 ? now : t + n / g_rate + e * 0.02;
+}
+static void render(float* out, int nch, int n)
+{
+    _mm_setcsr(_mm_getcsr() | 0x8040);          // winzige Zahlen sofort als 0 rechnen
+    if (nch == 4) g_player->audio(out, n, block_time(n));
+    else memset(out, 0, sizeof(float) * nch * n);
+}
+static BOOL WINAPI on_ctrl(DWORD) { g_quit = true; Sleep(3000); return TRUE; }
+
+static std::string find_stick()
+{
+    DWORD m = GetLogicalDrives();
+    for (char c = 'D'; c <= 'Z'; c++) {
+        std::string r = std::string(1, c) + ":";
+        if (!(m >> (c - 'A') & 1) || GetDriveTypeA((r + "\\").c_str()) == DRIVE_CDROM) continue;
+        std::error_code e;
+        if (fs::exists(upath(r + "/PIONEER/rekordbox/export.pdb"), e)) return r;
+    }
+    return "";
+}
+static std::string exe_dir()
+{
+    wchar_t b[MAX_PATH];
+    GetModuleFileNameW(nullptr, b, MAX_PATH);
+    return fs::path(b).parent_path().u8string();
+}
+static Bytes unhex(const std::string& s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b.push_back((uint8_t)strtoul(s.substr(i, 2).c_str(), nullptr, 16)); return b; }
+
+int main(int argc, char** argv)
+{
+    // Im ZIP liegt web neben player.exe, im Quellordner zwei Ebenen darüber (build/Release)
+    std::string root = exe_dir();
+    { std::error_code e; if (!fs::exists(upath(root + "/web"), e)) root += "/../.."; }
+    std::string stick, web = root + "/web", data = root + "/data", joglog;
+    int port = 8790;
+    bool dry = false;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
+        if (a == "--no-ddj") dry = true;
+        else if (a == "--stick") { stick = v; i++; }
+        else if (a == "--port") { port = atoi(v.c_str()); i++; }
+        else if (a == "--web") { web = v; i++; }
+        else if (a == "--data") { data = v; i++; }
+        else if (a == "--jog-log") { joglog = v; i++; }
+        else { printf("Options: --stick D:  --port 8790  --no-ddj  --web FOLDER  --data FOLDER\n"); return a == "--help" ? 0 : 2; }
+    }
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    std::error_code ec;
+    fs::create_directories(upath(data), ec);
+    FILE* log = _wfopen(upath(data + "/player.log").c_str(), L"a");
+    auto say = [&](const std::string& s) {
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        printf("%s\n", s.c_str());
+        fflush(stdout);
+        if (log) { fprintf(log, "%04d-%02d-%02d %02d:%02d:%02d  %s\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, s.c_str()); fflush(log); }
+    };
+
+    // Ohne Fenster würde Windows den Player drosseln und den Rechner schlafen legen
+    PROCESS_POWER_THROTTLING_STATE pt{PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, 0};
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pt, sizeof pt);
+    timeBeginPeriod(1);
+    if (!dry) {
+        SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+    }
+    Player pl(g_rate, data);
+    g_player = &pl;
+    Control ctl(pl);
+    JogOut jogs(pl);
+    Handshake hs([](const uint8_t* m, int n) { ddj_sysex(m, n); });
+    FxScreen fxs([&](const uint8_t* m, int n) { if (!dry) ddj_sysex(m, n); });
+    Leds leds([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
+    std::mutex sim_m;
+    std::atomic<long> reports{0}, jog_err{0};
+    std::atomic<bool> jog_reset{false};
+
+    ServerHooks sh;
+    sh.state = [&] { return pl.state_json(now_s()); };
+    sh.get = [&](const std::string& p) -> HttpReply {
+        uint32_t id = (uint32_t)strtoul(p.c_str() + std::min(p.size(), p.rfind('/') + 1), nullptr, 10);
+        HttpReply r;
+        if (p == "/browse") r.body = pl.browse_json();
+        else if (p.rfind("/track/", 0) == 0) r.body = pl.track_json(id);
+        else if (p.rfind("/mini/", 0) == 0) r.body = pl.mini_json(id);
+        else if (p.rfind("/cover/", 0) == 0) { Bytes b = pl.cover(id); r.type = "image/jpeg"; r.body.assign(b.begin(), b.end()); }
+        else if (p == "/fx") r.body = "{\"name\":" + jstr(pl.fx.name()) + ",\"value\":" + jstr(pl.fx.value()) + ",\"on\":" + (pl.fx.is_on() ? "true" : "false") + ",\"target\":" + std::to_string(pl.mix.fx_target) + ",\"bpm\":" + std::to_string(pl.fx_bpm(now_s())) + "}";
+        else if (p == "/status") {
+            char b[400];
+            snprintf(b, sizeof b, "{\"ddj\":%s,\"blocks\":%ld,\"late\":%ld,\"over\":%ld,\"load\":%.4f,\"load_max\":%.4f,\"gap_max\":%.4f,\"reports\":%ld,\"jog_err\":%ld,\"master\":%.3f,\"playing\":%d}", pl.ddj_ok ? "true" : "false", g_asio.blocks, g_asio.late,
+                     g_asio.over, g_asio.load, g_asio.load_max, g_asio.gap_max, reports.load(), jog_err.load(), pl.mix.met.master[0].load(), [&] { int n = 0; for (int i = 0; i < 4; i++) n += pl.deck[i]->playing; return n; }());
+            r.body = b;
+        } else r.code = 404;
+        if (r.body.empty() && r.code == 200) { r.code = 404; r.type = "text/plain"; r.body = "not found"; }
+        return r;
+    };
+    sh.post = [&](const std::string& p, const std::string& b) {
+        double now = now_s();
+        if (p == "/lib") {
+            std::string k = json_field(b, "kind");
+            int v = atoi(json_field(b, "val").c_str());
+            if (k == "turn") pl.browse_key(Browse::TURN, v);
+            else if (k == "load") pl.browse_key(Browse::PRESS, clampv(v, 1, 4));
+            else if (k == "back") pl.browse_key(Browse::BACK, 0);
+            else if (k == "view") pl.browse_key(Browse::VIEW, 0);
+        } else if (p == "/ui") {
+            std::string o = json_field(b, "open");
+            if (!o.empty()) pl.settings.show(o == "true", now);
+            for (const char* k : {"look", "theme", "farbe", "wave", "phase", "phase2", "ms", "view"}) { std::string v = json_field(b, k); if (!v.empty()) pl.settings.set(k, v, now); }
+        } else if (p == "/quit") g_quit = true;
+        else if (p == "/sim" && dry) {          // Tests ohne DDJ: Nachrichten einspeisen, als kämen sie vom Gerät
+            std::lock_guard<std::mutex> l(sim_m);
+            Bytes m = unhex(json_field(b, "midi")), h = unhex(json_field(b, "hid"));
+            for (size_t i = 0; i + 2 < m.size(); i += 3) ctl.midi(m[i], m[i + 1], m[i + 2]);
+            if (h.size() == 64) ctl.hid(h.data(), 64, now);
+        }
+    };
+    if (!server_start(port, web, sh)) { say("The player is already running (port " + std::to_string(port) + " is in use)."); return 1; }
+    say("Player started, screens: http://127.0.0.1:" + std::to_string(port) + "/?deck=1 and ?deck=2");
+
+    std::thread jog([&] {
+        FILE* f = joglog.empty() ? nullptr : _wfopen(upath(joglog).c_str(), L"wb");
+        double pace = now_s();
+        while (!g_quit) {
+            Report r;
+            if (!(dry || (pl.ddj_ok && hs.unlocked()))) { Sleep(20); jogs.reset(); continue; }
+            if (jog_reset.exchange(false)) jogs.reset();
+            if (!jogs.next(now_s(), r)) { Sleep(1); continue; }
+            if (dry) {
+                if (f) { double t = now_s(); fwrite(&t, 8, 1, f); fwrite(r.data(), 1, 64, f); fflush(f); }
+                pace += 0.001;
+                double w = pace - now_s();
+                if (w > 0.002) Sleep((DWORD)(w * 1000)); else if (w < -0.05) pace = now_s();
+            } else if (!ddj_report(r.data())) { jog_err++; Sleep(5); }
+            reports++;
+        }
+        if (f) fclose(f);
+    });
+    std::thread sim;
+    if (dry) {
+        pl.ddj_ok = true;
+        sim = std::thread([&] {                 // Audio in Echtzeit rechnen, aber nirgends ausgeben
+            static float buf[256 * 4];
+            double t = now_s(), per = 256 / g_rate;
+            while (!g_quit) {
+                double a = now_s();
+                render(buf, 4, 256);
+                double u = now_s() - a;
+                g_asio.blocks++;
+                g_asio.load += (u / per - g_asio.load) * 0.01;
+                if (u / per > g_asio.load_max) g_asio.load_max = u / per;
+                if (u > per) g_asio.over++;
+                t += per;
+                double w = t - now_s();
+                if (w > 0) Sleep((DWORD)(w * 1000)); else if (w < -0.2) t = now_s();
+            }
+        });
+    }
+
+    bool audio = false, had_lock = false;
+    double next_try = 0, next_log = now_s() + 30, next_stick = 0;
+    std::string last_err;
+    long l_late = 0, l_over = 0;
+    while (!g_quit) {
+        double now = now_s();
+        if (now >= next_stick && pl.lib.tracks().empty()) {
+            next_stick = now + 2;
+            std::string s = stick.empty() ? find_stick() : stick;
+            if (pl.open_stick(s)) say("USB stick " + s + " " + std::to_string(pl.lib.tracks().size()) + " Tracks");
+        }
+        if (!dry && !audio && now >= next_try) {
+            next_try = now + 3;
+            std::string err;
+            DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* m, int n) { hs.sysex(m, n); }, [&](const uint8_t* r, int n, double t) { ctl.hid(r, n, t); }};
+            float rate = 0;
+            int blk = 0;
+            if (!pl.ddj_ok && ddj_open(h, err)) { pl.ddj_ok = true; hs.reset(); say("DDJ-1000 connected"); }
+            if (pl.ddj_ok) {
+                char name[80] = "";
+                if (asio_open("DDJ-1000", 0, 4, render, &rate, &blk, name, sizeof name)) err = "DDJ-1000 ASIO driver not found";
+                else if (rate != g_rate) { asio_close(); err = "The DDJ-1000 is not running at 44.1 kHz"; }
+                else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the DDJ-1000"; }
+                else { audio = true; say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
+            }
+            { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
+            if (!err.empty() && err != last_err) say(err);
+            last_err = err;
+        }
+        if (pl.ddj_ok && !dry) {
+            hs.tick(now);
+            if (hs.unlocked() && !had_lock) { had_lock = true; leds.reset(); say("Jog displays unlocked"); }
+        }
+        pl.tick(now);
+        DeckLeds dl[4];
+        for (int i = 0; i < 4; i++) {
+            Deck& k = *pl.deck[i];
+            DeckView v = pl.view(i);
+            dl[i].loaded = k.loaded; dl[i].playing = k.playing; dl[i].at_cue = k.at_cue; dl[i].hp = pl.mix.par.cue[i] != 0;
+            dl[i].loop = k.loop_on; dl[i].loop_beats = pl.loop_beats(i); dl[i].slip = k.slip; dl[i].slipping = k.slipping; dl[i].quantize = k.quantize; dl[i].vinyl = k.vinyl; dl[i].reverse = k.reverse;
+            dl[i].sync = pl.synced(i); dl[i].master = pl.master() == i && k.playing; dl[i].master_tempo = k.master_tempo; dl[i].key_sync = pl.key_synced(i);
+            dl[i].level = pl.mix.met.ch[i].exchange(0);
+            for (int h = 0; h < 8; h++) dl[i].pad[h] = k.loaded && k.hot[h] >= 0 ? v.color[h] : 0;
+        }
+        if (dry || hs.unlocked()) {
+            FxLeds fl;
+            fl.on = pl.fx.is_on(); fl.autobpm = pl.fx.manual() == 0;
+            leds.update(now, dl, fl);
+            fxs.update(now, pl.fx.name(), pl.fx.value(), pl.fx_bpm(now));
+        }
+        if (now >= next_log) {                  // Aussetzer sofort sichtbar machen, sonst alle 5 Minuten ein Lebenszeichen
+            bool bad = g_asio.late != l_late || g_asio.over != l_over;
+            static int quiet = 0;
+            if (bad || quiet++ % 10 == 0) {
+                char b[200];
+                snprintf(b, sizeof b, "Audio: %ld blocks, %ld dropouts, %ld computed late, load %.1f %% (peak %.1f %%), displays: %ld reports, %ld errors", g_asio.blocks, g_asio.late, g_asio.over, g_asio.load * 100, g_asio.load_max * 100, reports.load(), jog_err.load());
+                say(b);
+            }
+            l_late = g_asio.late; l_over = g_asio.over;
+            next_log = now + 30;
+        }
+        for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);      // manche ASIO-Treiber brauchen das
+        Sleep(20);
+    }
+    say("Player stopped");
+    if (audio) asio_close();
+    if (sim.joinable()) sim.join();
+    jog.join();
+    if (!dry && pl.ddj_ok) ddj_close();
+    if (log) fclose(log);
+    fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), 0);   // die Verbindungen der Monitore laufen noch; alles Wichtige ist zu
+}

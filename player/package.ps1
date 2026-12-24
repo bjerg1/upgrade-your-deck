@@ -1,0 +1,19 @@
+# Packs player.exe with everything it needs into dist\ddj1000-player-VERSION.zip. Personal data never goes in.
+param([string]$Version = 'beta', [string]$Exe = "$PSScriptRoot\build\Release\player.exe", [string]$Out = "$PSScriptRoot\dist")
+$ErrorActionPreference = 'Stop'; $Out = [IO.Path]::GetFullPath($Out); $dir = $PSScriptRoot; $name = "ddj1000-player-$Version"
+if (-not (Test-Path $Exe)) { Write-Host '  player.exe is missing. Run build.ps1 first.' -ForegroundColor Yellow; exit 1 }
+$tmp = Join-Path $Out $name; $zip = "$tmp.zip"
+if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }; if (Test-Path $zip) { Remove-Item $zip -Force }
+New-Item -ItemType Directory -Force "$tmp\web", "$tmp\docs", "$tmp\licenses" | Out-Null
+Copy-Item $Exe "$tmp\player.exe"
+Copy-Item "$dir\Start.cmd", "$dir\Stop.cmd", "$dir\start.ps1", "$dir\stop.ps1", "$dir\windows.ps1", "$dir\README.md", "$dir\LICENSE" $tmp
+foreach ($f in 'index.html', 'kern.js', 'live.js', 'ui.css') { Copy-Item "$dir\web\$f" "$tmp\web" }
+Copy-Item "$dir\docs\*.md" "$tmp\docs"
+Copy-Item "$dir\third_party\miniaudio-LICENSE" "$tmp\licenses\miniaudio.txt"
+Copy-Item "$dir\third_party\asiosdk\LICENSE.txt" "$tmp\licenses\asio-sdk.txt"
+foreach ($f in 'stretch', 'linear') { Copy-Item "$dir\third_party\signalsmith\LICENSE-$f.txt" "$tmp\licenses\signalsmith-$f.txt" }
+# Compress-Archive in Windows PowerShell writes backslashes, which some programs cannot unpack
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$z = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try { foreach ($f in Get-ChildItem $tmp -Recurse -File) { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, $f.FullName.Substring($Out.TrimEnd('\').Length + 1).Replace('\', '/')) | Out-Null } } finally { $z.Dispose() }
+Write-Host "  $zip  ($([Math]::Round((Get-Item $zip).Length / 1KB)) KB)" -ForegroundColor Green
