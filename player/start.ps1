@@ -48,7 +48,7 @@ if (-not $NoWindows) {
   Stop-DeckWindows $dir
   for ($i = 0; $i -lt [Math]::Min(2, $m.Count); $i++) {
     $d = $i + 1; $b = $m[$i]
-    Start-Process $chrome -ArgumentList "--user-data-dir=`"$data\chrome\deck$d`"", '--no-first-run', '--no-default-browser-check', "--window-position=$($b[0]),$($b[1])", "--window-size=$($b[2]),$($b[3])", '--kiosk', "--app=$url/?deck=$d"
+    Start-Process $chrome -ArgumentList "--user-data-dir=`"$data\chrome\deck$d`"", '--no-first-run', '--no-default-browser-check', '--disable-features=Translate', "--window-position=$($b[0]),$($b[1])", "--window-size=$($b[2]),$($b[3])", '--kiosk', "--app=$url/?deck=$d"
     $placed = $false
     for ($t = 0; $t -lt 20 -and -not $placed; $t++) {
       Start-Sleep -Milliseconds 500
