@@ -36,14 +36,16 @@ New here? **Start with the player.** It is easier to set up.
 
 ## Start the player
 
-You need Windows 10 or 11, a **DDJ-1000 with its driver**, two small monitors (made for 1024 × 600), Google Chrome and a USB stick **exported from rekordbox**.
+You need Windows 10 or 11, a **DDJ-1000 with its driver**, a screen for the decks, Google Chrome and a USB stick **exported from rekordbox**.
 
 1. Download the ZIP file from [**Releases**](../../releases) and unpack it.
 2. Close rekordbox. Only one program can use the controller at a time.
-3. Connect the DDJ-1000, both monitors and the USB stick.
-4. Double-click **`Start.cmd`**. To quit, use **`Stop.cmd`**.
+3. Connect the DDJ-1000, your screens and the USB stick.
+4. Double-click **`Start.cmd`**. On the first start you choose which screen shows what. To quit, use **`Stop.cmd`**.
 
-Your stick is only read, never changed.
+Two small monitors with 1024 × 600 fit best. One extra monitor or just your main screen works too.
+
+Your stick is only read. Hot cues you set are kept on your computer, unless you [choose to save them to the stick](player/README.md).
 
 ## What you see
 
@@ -57,9 +59,9 @@ Your stick is only read, never changed.
 
 | | |
 |---|---|
-| ✅ **Works on a real DDJ-1000** | Playlists and loading from the controller, play, cue, scratching, pitch bend, tempo, Beat Sync, Master Tempo, EQ and faders, slip reverse, Beat FX, jog displays, both screens with two or four decks |
-| 🟡 **Built, needs more testing** | Loops, beat jump, quantize, hot cues, Key Sync, Color FX, headphone cue, long sessions |
-| ⬜ **Missing** | AAC files (`.m4a`), memory cues, Pad FX, sampler, recording, saving hot cues, streaming services |
+| ✅ **Works on a real DDJ-1000** | Playlists and loading from the controller, play, cue, scratching, pitch bend, tempo, Beat Sync, Master Tempo, EQ and faders, hot cues, slip reverse, Beat FX, jog displays, screens with two or four decks |
+| 🟡 **Built, needs more testing** | Loops, beat jump, quantize, saving hot cues to the stick, Key Sync, Color FX, headphone cue, long sessions |
+| ⬜ **Missing** | AAC files (`.m4a`), memory cues, Pad FX, sampler, recording, streaming services |
 
 It plays MP3, WAV, AIFF and FLAC. The [full list](player/README.md#what-works) is in the player folder.
 
@@ -71,7 +73,7 @@ It plays MP3, WAV, AIFF and FLAC. The [full list](player/README.md#what-works) i
 | **DDJ-GRV6, DDJ-FLX4, DDJ-SX3 or any other controller** | ❌ Not yet. Each model has to be adapted and tested by someone who owns one. [Help add yours](docs/ADD-A-CONTROLLER.md) |
 | **Mac** | ❌ Not yet. The player is written for Windows. The sound engine could move to a Mac, but the connection to the controller has to be written for it |
 | **Linux, Raspberry Pi, mini PC** | 🟡 A mini PC with Windows should work, but nobody has tested it. Linux and Raspberry Pi are planned |
-| **Without extra screens** | ✅ Yes. You can open the deck view in a browser window |
+| **Without extra screens** | ✅ Yes. The decks open in a window on your main screen |
 
 ## The goal
 
