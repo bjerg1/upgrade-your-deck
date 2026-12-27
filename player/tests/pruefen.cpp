@@ -669,15 +669,18 @@ static void test_jog(const std::string& dir, const std::string& stick)
 {
     Library L;
     if (!L.open(stick)) { check(false, "Stick lesen"); return; }
+    auto beats_of = [](Bytes b) { b.resize(std::min(b.size(), size_t(2 + 4 * (b[0] | b[1] << 8)))); return b; };
     std::map<Bytes, std::vector<uint32_t>> by_grid;
-    for (auto& [id, t] : L.tracks()) { auto g = jog::grid(1, L.anlz(t).beats); Bytes k; for (auto& r : g) k.insert(k.end(), r.begin() + 6, r.end()); by_grid[k].push_back(id); }
-    int n_wave = 0, n_wave_ok = 0, n_grid = 0, n_grid_ok = 0, n_cov = 0, n_cov_ok = 0, n_cue = 0, n_cue_ok = 0, n_mark = 0, n_mark_ok = 0, n_live = 0, n_live_ok = 0, n_hs = 0, n_hs_ok = 0;
+    for (auto& [id, t] : L.tracks()) { auto g = jog::grid(1, L.anlz(t).beats); Bytes k; for (auto& r : g) k.insert(k.end(), r.begin() + 6, r.end()); by_grid[beats_of(k)].push_back(id); }
+    int n_wave = 0, n_wave_ok = 0, n_grid = 0, n_grid_ok = 0, n_cov = 0, n_cov_ok = 0, n_cue = 0, n_cue_ok = 0, n_mark = 0, n_mark_ok = 0, n_live = 0, n_live_ok = 0, n_hs = 0, n_hs_ok = 0, n_empty = 0, n_empty_ok = 0;
     std::map<int, int> diff;
     for (auto& e : fs::directory_iterator(upath(dir))) {
         if (e.path().extension() != ".bin") continue;
         auto recs = load_cap(e.path());
         std::map<int, std::vector<Report>> part;        // Deck << 8 | Typ
         std::vector<uint32_t> cur[5];
+        std::map<int, Reports> done;
+        std::vector<Reports> want[5], over[5];  // die Waveforms enden erst nach dem Beatgrid
         Bytes sx[4], challenge;
         for (auto& r : recs) {
             if ((r.kind == 1 || r.kind == 3) && r.d.size() >= 4)
@@ -696,9 +699,10 @@ static void test_jog(const std::string& dir, const std::string& stick)
                     }
                     s.clear();
                 }
-            if (r.kind != 0 || r.d.size() != 64) continue;
-            Report p;
-            memcpy(p.data(), r.d.data(), 64);
+            if (r.kind != 0 || (r.d.size() != 64 && r.d.size() != 128)) continue;
+            const Report p = r.d;
+            const bool flx = p.size() == 128;
+            const Model M = flx ? Model::FLX10 : Model::DDJ1000;
             int dk = p[0] >> 4, ty = p[1];
             if (ty == 0x21) {
                 if (!p[58] || p[61] != 0x0d) continue;
@@ -708,10 +712,11 @@ static void test_jog(const std::string& dir, const std::string& stick)
                 l.loaded = true; l.touched = p[3] & 0x10; l.on_air = p[3] & 2; l.master = p[5] & 0x80; l.sync = p[5] & 0x10; l.paused_off_cue = p[2] & 2; l.loop_on = p[10] != 0; l.loop_len = p[10]; l.loop_set = p[9] & 8;
                 l.range = p[4] >> 4; l.pos_ms = ck(11); l.dur_ms = ck(15); l.in_ms = m3(25); l.out_ms = m3(28); l.cue_ms = m3(31);
                 l.bpm = p[21] + (p[22] >> 4) / 10.0; l.orig_bpm = p[38] + (p[39] >> 4) / 10.0; l.pct = (int16_t)(p[23] | p[24] << 8) / 100.0; l.key = p[60];
-                Report q = jog::live(dk, l);
+                if (flx) { l.fader_up = p[3] & 2; l.master_tempo = p[4] & 4; l.bpm = p[21] + (p[22] >> 4) / 10.0 + (p[49] >> 4) / 100.0; l.cue_ms = m3(31); }
+                Report q = jog::live(dk, l, M);
                 n_live++;
                 bool same = true;
-                for (int i = 0; i < 64; i++) if (p[i] != q[i]) { same = false; diff[i]++; }
+                for (int i = 0; i < (int)p.size(); i++) if (p[i] != q[i] && !(flx && p[58] == 3 && i >= 55 && i <= 59)) { same = false; diff[i]++; }        // 3: rekordbox markiert dort den Hot Cue statt des Cue-Punkts
                 n_live_ok += same;
                 continue;
             }
@@ -723,6 +728,34 @@ static void test_jog(const std::string& dir, const std::string& stick)
             for (auto& x : v) body.insert(body.end(), x.begin() + 6, x.end());
             bool empty = std::all_of(body.begin(), body.end(), [](uint8_t c) { return !c; });
             if (dk < 1 || dk > 4) continue;
+            if (flx) {                              // hier kommt das Beatgrid zuletzt: erst sammeln, dann alles zu diesem Track vergleichen
+                done[dk << 8 | ty] = v;
+                bool known = false;
+                Reports start = jog::hello(dk);
+                for (size_t i = 0; i + v.size() <= start.size(); i++) known |= std::equal(v.begin(), v.end(), start.begin() + i);
+                if (empty || known) { n_empty++; n_empty_ok += known; continue; }
+                if (ty != 0x2F) continue;
+                n_grid++;
+                auto g = by_grid.find(beats_of(body));
+                if (g == by_grid.end()) continue;
+                bool ok[8] = {false};
+                for (uint32_t id : g->second) {
+                    const TrackInfo& t = *L.track(id);
+                    Anlz a = L.anlz(t);
+                    const Bytes& c = done[dk << 8 | 0x30].at(0);
+                    const uint32_t dur = c[6] * 60000 + c[7] * 1000 + (c[8] | c[9] << 8);
+                    const jog::Hot none[8];
+                    ok[0] |= jog::grid(dk, a.beats, M) == v;
+                    ok[1] |= jog::cover(dk, L.cover(t, false), M) == done[dk << 8 | 0x2B];
+                    ok[2] |= jog::big_cover(dk, L.cover(t, true)) == done[dk << 8 | 0x33];
+                    over[dk].push_back(jog::overview(dk, a.pwv6));
+                    ok[4] |= jog::cues(dk, dur, none, M) == done[dk << 8 | 0x30];
+                    ok[5] |= jog::marks(dk, dur, M) == done[dk << 8 | 0x2D];
+                    want[dk].push_back(jog::detail(dk, a.pwv7));
+                }
+                n_grid_ok += ok[0]; n_cov += 2; n_cov_ok += ok[1] + ok[2]; n_cue++; n_cue_ok += ok[4]; n_mark++; n_mark_ok += ok[5];
+                continue;
+            }
             if (ty == 0x2F) { cur[dk].clear(); if (!empty) { n_grid++; auto g = by_grid.find(body); if (g != by_grid.end()) { cur[dk] = g->second; n_grid_ok++; } } }
             else if (empty) { Reports z = ty == 0x2C ? jog::wave(dk, {}) : ty == 0x2B ? jog::cover(dk, {}) : ty == 0x2D ? jog::marks(dk, 0) : jog::cues(dk, 0, std::array<jog::Hot, 8>{}.data()); if (z != v) { check(false, "leerer Bericht"); } }
             else if (ty == 0x2D) { n_mark++; n_mark_ok += jog::marks(dk, body[0] * 60000 + body[1] * 1000 + (body[2] | body[3] << 8)) == v; }
@@ -740,7 +773,9 @@ static void test_jog(const std::string& dir, const std::string& stick)
                 if (ty == 0x30) n_cue++, n_cue_ok += ok;
             }
         }
+        for (int d = 1; d <= 4; d++) if (!want[d].empty()) { n_wave += 2; n_wave_ok += std::count(over[d].begin(), over[d].end(), done[d << 8 | 0x37]) > 0; n_wave_ok += std::count(want[d].begin(), want[d].end(), done[d << 8 | 0x38]) > 0; }
     }
+    if (n_empty) printf("Startfolge %d/%d, ", n_empty_ok, n_empty);
     printf("Freischaltung %d/%d, Beatgrid %d/%d, Waveform %d/%d, Cover %d/%d, Hot Cues %d/%d, Marken %d/%d, Status %d/%d\n", n_hs_ok, n_hs, n_grid_ok, n_grid, n_wave_ok, n_wave, n_cov_ok, n_cov, n_cue_ok, n_cue, n_mark_ok, n_mark, n_live_ok, n_live);
     for (auto& [i, n] : diff) printf("   Statusbyte %d weicht %d-mal ab\n", i, n);
 }

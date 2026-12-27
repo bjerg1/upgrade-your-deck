@@ -66,7 +66,7 @@ void Control::midi(uint8_t st, uint8_t n, uint8_t v)
     }
     if (a.act == Act::BROWSE_TURN) { p_.browse_key(Browse::TURN, steps(a, v)); return; }
     if (a.act == Act::ZOOM) { p_.zoom_step(steps(a, v)); return; }
-    if (a.act == Act::JOG_TURN) { jog(d, now_s(), steps(a, v), touch_[d]); return; }
+    if (a.act == Act::JOG_TURN) { midi_jog_ = true; jog(d, now_s(), steps(a, v), touch_[d]); return; }
     if (on && a.held) { if (a.act == Act::SHIFT && w.a) return; w.a = &a; w.deck = d; }
     MixParams& m = p_.mix.par;
     const int val = (int)a.val;
@@ -153,13 +153,17 @@ void Control::jog(int d, double t, int n, bool touch)
 void Control::hid(const uint8_t* r, int n, double t)
 {
     if (!m_ || !m_->jog_hid || n < 9 || r[1] != 0x20) return;       // vor dem Freischalten kommen nur Nullen
-    const int deck[2] = {r[4] & 0x10 ? 2 : 0, r[4] & 0x02 ? 3 : 1};
-    const bool touch[2] = {(r[2] & 0x08) != 0, (r[2] & 0x01) != 0};
+    const bool flx = m_->model == Model::FLX10;
+    if (flx && midi_jog_) return;                                   // kommen die Teller auch über MIDI, gilt das
+    const int shown[2] = {p_.layer(0), p_.layer(1)};
+    const int deck[2] = {flx ? shown[0] : r[4] & 0x10 ? 2 : 0, flx ? shown[1] : r[4] & 0x02 ? 3 : 1};
+    const bool touch[2] = {(r[2] & 0x08) != 0 || (flx && touch_[deck[0]]), (r[2] & 0x01) != 0 || (flx && touch_[deck[1]])};
     for (int s = 0; s < 2; s++) {
         int v = r[5 + s * 2] | r[6 + s * 2] << 8;
         int d = last_[s] < 0 ? 0 : (int16_t)(uint16_t)(v - last_[s]);
         last_[s] = v;
-        p_.set_layer(s, deck[s]);
+        if (d) hid_jog_ = true;
+        if (!flx) p_.set_layer(s, deck[s]);
         jog(deck[s], t, d, touch[s]);
         p_.deck[deck[s] ^ 2]->platter.push(t, 0, false);
     }

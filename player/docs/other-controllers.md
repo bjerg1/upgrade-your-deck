@@ -45,7 +45,7 @@ The list is `diagnose\steps.txt`. It was written for the DDJ-FLX10, for other co
 
 ## DDJ-FLX10
 
-`controllers/ddj-flx10.txt` is a first draft. The messages come from the public MIDI list of the manufacturer. **It has not been used with a device yet.** Name, audio outputs and the steps of the jog wheel are guessed and marked in the file.
+`controllers/ddj-flx10.txt` is a draft that is being tested on a device. The messages come from the public MIDI list of the manufacturer, the jog displays from our own USB recording, see [ddj-flx10.md](ddj-flx10.md). What is still guessed is marked in the file.
 
 ## The file
 
@@ -78,8 +78,8 @@ One line can describe several buttons, with ranges (`90-93`) and lists (`97,99,9
 | `outputs` | Outputs for master left, right, headphones left, right. `1 2 3 4` if left out |
 | `jog-steps` | Steps per turn, needed for jog wheels. Turn the wheel once and add up the steps |
 | `level-scale` | Needed for the lamp `level`: from which level in dB which value is sent, for example `-20:10 -10:30 0:50 6:7F` |
-| `unlock`, `jog-wheels`, `jog-displays`, `fx-display`, `hot-cue-colors` | Name of a part that is written in code for one controller. So far there is only `ddj-1000`. **Leave these lines out for other controllers** |
-| `jog-info` | `ddj-flx10`: numbers and markers on the jog displays, with the MIDI messages from the public list. Only for the DDJ-FLX10 |
+| `unlock`, `jog-wheels`, `jog-displays`, `fx-display`, `hot-cue-colors` | Name of a part that is written in code for one controller. `ddj-1000`, or `ddj-flx10` for all but `hot-cue-colors`. **Leave these lines out for other controllers** |
+| `jog-info` | `ddj-flx10`: numbers and markers on the jog displays, with the MIDI messages from the public list. Only for the DDJ-FLX10, instead of `jog-displays` |
 | `usb` | USB number, only needed for `jog-wheels` and `jog-displays` |
 
 The deck screens on your monitors do not depend on any of this. They work without displays on the controller.
@@ -193,7 +193,7 @@ A lamp is sent as `7F` when lit and as `00` when dark. For controllers that use 
 | Jog displays | `src/ddj/jogscreen.cpp`, `src/app/jogout.cpp` |
 | Beat FX display | `src/ddj/fxscreen.cpp` |
 
-These parts only fit the DDJ-1000 and are off unless the file names them. A controller that has to be unlocked, sends its jog wheels over HID or has displays needs a part of its own in the code, which gets its own name. Without it, the rest still works if the controller does not have to be unlocked.
+These parts only fit the DDJ-1000 and the DDJ-FLX10 and are off unless the file names them. A controller that has to be unlocked, sends its jog wheels over HID or has displays needs a part of its own in the code, which gets its own name. Without it, the rest still works if the controller does not have to be unlocked.
 
 ## What has been checked
 
@@ -203,7 +203,7 @@ The file for the DDJ-1000 was compared with the version that had everything in t
 
 - **Sound without ASIO** (WASAPI), and controllers that need another sample rate or have fewer than four outputs
 - Pitch bend messages (`Ex`), which some controllers use for jog wheels or tempo faders
-- Jog wheels that send their position instead of steps, and jog wheels over HID other than those of the DDJ-1000
+- Jog wheels that send their position instead of steps, and jog wheels over HID other than those of the DDJ-1000 and DDJ-FLX10
 - Lamps in the color of the track's hot cue on other controllers. For now each pad can have one fixed color.
 - Level meters for the master
 - Knobs whose fine part arrives first, and the speed of knobs without an end. As a tempo control they are coarse.

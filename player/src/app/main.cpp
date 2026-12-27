@@ -173,11 +173,11 @@ int main(int argc, char** argv)
     const Mapping* dev = nullptr;               // der angeschlossene Controller; steht fest, bevor MIDI und HID laufen
     Control ctl(pl);
     JogOut jogs(pl);
-    Handshake hs([](const uint8_t* m, int n) { ddj_sysex(m, n); });
+    Handshake hs([](const uint8_t* m, int n) { if (n == 3) ddj_midi(m[0], m[1], m[2]); else ddj_sysex(m, n); });
     FxScreen fxs([&](const uint8_t* m, int n) { if (!dry) ddj_sysex(m, n); });
     Leds leds([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
     JogInfo info([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
-    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); info.reset(); };
+    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); info.reset(); jogs.use(m.model); hs.use(m.model); fxs.use(m.model); };
     auto lacks = [&](const Mapping& m) {
         if (std::string s = m.needed(); !s.empty()) say(m.name + ": the controller file still needs " + s);
         if (std::string s = m.missing(); !s.empty()) say(m.name + " runs without: " + s);
@@ -240,11 +240,11 @@ int main(int argc, char** argv)
             if (jog_reset.exchange(false)) jogs.reset();
             if (!jogs.next(now_s(), r)) { Sleep(1); continue; }
             if (dry) {
-                if (f) { double t = now_s(); fwrite(&t, 8, 1, f); fwrite(r.data(), 1, 64, f); fflush(f); }
+                if (f) { double t = now_s(); fwrite(&t, 8, 1, f); fwrite(r.data(), 1, r.size(), f); fflush(f); }
                 pace += 0.001;
                 double w = pace - now_s();
                 if (w > 0.002) Sleep((DWORD)(w * 1000)); else if (w < -0.05) pace = now_s();
-            } else if (!ddj_report(r.data())) { jog_err++; Sleep(5); }
+            } else if (!ddj_report(r)) { jog_err++; Sleep(5); }
             reports++;
         }
         if (f) fclose(f);
@@ -323,6 +323,7 @@ int main(int argc, char** argv)
             if (dev->unlock) hs.tick(now);
             if (ready() && !had_lock) { had_lock = true; leds.reset(); info.reset(); if (dev->unlock) say("Jog displays unlocked"); }
         }
+        if (static std::string via; dev && dev->jog_hid && dev->model == Model::FLX10 && via != ctl.wheels()) { via = ctl.wheels(); say("Jog wheels come over " + via); }
         pl.tick(now);
         DeckLeds dl[DECKS + 2];                 // die letzten beiden: das links und das rechts gewählte Deck
         for (int i = 0; i < 4; i++) {

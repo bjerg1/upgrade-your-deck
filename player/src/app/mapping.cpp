@@ -167,7 +167,11 @@ void device(Mapping& m, const std::string& s)
             m.scale.push_back(s);
         }
     } else if (k == "unlock" || k == "jog-wheels" || k == "jog-displays" || k == "fx-display" || k == "hot-cue-colors") {
-        if (v != "ddj-1000") bad("there is no code for " + mark(v) + " yet, only for ddj-1000. Leave the line out if the controller does not need it");
+        const bool flx = v == "ddj-flx10" && k != "hot-cue-colors";
+        if (v != "ddj-1000" && !flx) bad("there is no code for " + mark(v) + " yet, only for ddj-1000" + (k == "hot-cue-colors" ? "" : " and ddj-flx10") + ". Leave the line out if the controller does not need it");
+        const Model want = flx ? Model::FLX10 : Model::DDJ1000;
+        if ((m.unlock || m.jog_hid || m.jog_displays || m.fx_display || m.cue_colors) && m.model != want) bad("all these parts have to name the same controller");
+        m.model = want;
         (k == "unlock" ? m.unlock : k == "jog-wheels" ? m.jog_hid : k == "jog-displays" ? m.jog_displays : k == "fx-display" ? m.fx_display : m.cue_colors) = true;
     } else if (k == "jog-info") {
         if (v != "ddj-flx10") bad("there is no code for " + mark(v) + " yet, only for ddj-flx10. Leave the line out if the controller does not need it");
