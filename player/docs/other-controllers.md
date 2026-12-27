@@ -133,6 +133,8 @@ They send steps, and how a step looks differs between manufacturers. Turn slowly
 |---|---|
 | `play`, `cue`, `to-start`, `sync`, `master`, `headphones` | deck |
 | `loop-in`, `loop-out`, `loop-half`, `loop-double`, `reloop` | deck |
+| `loop-in-half`, `loop-out-double` | deck. For one button with both functions: half or double while a loop is running |
+| `cue-call` | deck, `-1` or `1`. The memory cue before or after this position |
 | `quantize`, `slip`, `vinyl`, `slip-reverse`, `reverse` | deck |
 | `master-tempo`, `tempo-range`, `tempo-reset`, `key-sync`, `key-reset` | deck |
 | `jog-touch` | deck. Sent while the jog wheel is touched |

@@ -235,6 +235,8 @@ static void test_core()
             auto r = fresh(); r->run(1.03); r->d.send(Deck::LOOP_IN); r->run(1.7); r->d.send(Deck::LOOP_OUT); r->run(0.1);
             check(r->d.loop_on && on_beat(r->d.loop_in) < 1e-6 && on_beat(r->d.loop_out) < 1e-6, "LOOP IN und OUT rasten auf Schläge ein");
             r->d.send(Deck::BEAT_JUMP, 8); r->run(0.1); check(r->d.loop_on && r->d.pos >= r->d.loop_in && r->d.pos < r->d.loop_out && r->d.loop_in > 4, "Beat Jump nimmt den Loop mit");
+            r->d.send(Deck::CUE_CALL, 7.25); r->run(0.5); bool c = !r->d.playing && !r->d.loop_on && fabs(r->d.pos - 7.25) < 1e-6 && fabs(r->d.cue - 7.25) < 1e-6;
+            r->d.send(Deck::PLAY); r->run(1); check(c && r->d.playing && r->d.pos > 8, "CUE CALL: springt hin und wartet, PLAY geht von da weiter");
         }
         {
             auto r = fresh(); r->run(1.2); double p = r->d.pos, t = r->d.pos_t; r->d.send(Deck::BEAT_JUMP, 16); r->run(0.5);
@@ -584,6 +586,10 @@ static void test_mapping(const std::string& data)
         uint8_t h[64] = {0, 0x20, 0x0F}; c.hid(h, 64, now_s()); ok &= !p.deck[0]->platter.touched();
         check(ok, "Berührung über MIDI, Deck wählen, HID bleibt ohne jog-wheels aus");
 
+        m = Mapping::load(upath(CONTROLLERS "/ddj-flx10.txt"), e); c.use(&m);      // so aufgenommen: 7F beim Einschalten, 00 erst beim Ausschalten oder Wechseln
+        c.midi(0x96, 5, 0x7F); ok = e.empty() && x.ch[0].cfx_type == CFX_FILTER; c.midi(0x96, 5, 0); c.midi(0x96, 4, 0x7F); ok &= x.ch[0].cfx_type == CFX_NOISE; c.midi(0x96, 4, 0); ok &= x.ch[0].cfx_type == -1;
+        check(ok, "Color FX am DDJ-FLX10: ein Druck an, ein Druck aus");
+
         // ein einfaches Gerät: zwei Seiten für vier Decks, SHIFT als eigene Taste, Endlosregler, Beat FX auf den Pads
         m = Mapping::parse(HEAD + "90 3F shift\n90 48 switch-deck left\n90 54 headphones left\n90 36 jog-touch left\nB0 13 fader left\nB0 04 trim left back-41\nB0 07 high left back-3F reversed\nB0 08 low left back-7F\n"
                            "shift B0 13 fx-level\nshift 90 54 headphones 4\nshift 90 36 fx-on\n97 00 fx-toggle\n97 01-02 fx-next -1,1\n97 03-04 fx-level-step -1,1\n97 05 fx-target 2\n97 06 color-fx-select noise\nshift 97 01-02 fx-beat -1,1\n", "t", e);
@@ -885,10 +891,10 @@ static void test_diagnose()
         // Jog-Anzeige des DDJ-FLX10 über MIDI, Werte aus der öffentlichen Liste
         std::map<int, int> L; int sent = 0;
         JogInfo j([&](uint8_t s, uint8_t n, uint8_t v) { L[s << 8 | n] = v; sent++; });
-        jog::Live l; l.loaded = true; l.bpm = 145; l.pos_ms = 83450; l.cue_ms = 900; l.key = 0x82; l.master = true; l.pct = -6;
+        jog::Live l; l.loaded = true; l.bpm = 145; l.pos_ms = 83450; l.dur_ms = 326000; l.cue_ms = 900; l.key = 0x82; l.master = true; l.pct = -6;
         for (int i = 0; i < 4; i++) j.update(1, i, l, true);
         auto v14 = [&](int n) { return L[0xBF00 | n] * 128 + L[0xBF00 | (n + 0x20)]; };
-        bool ok = v14(0x14) == 1450 && v14(0x17) == 1450 && v14(0x18) == 940 && v14(0x1C) == 180 && v14(0x10) == 83450 % 1800 / 5 && L[0xBF42] == 1 && L[0xBF43] == 23 && L[0xBF49] == 23 && L[0xB349] == 2 && L[0xB04A] == 0x0D && L[0x9F18] == 0x7F && L[0x9F1C] == 0 && L[0x9F5D] == 0;
+        bool ok = v14(0x14) == 1450 && v14(0x17) == 1450 && v14(0x18) == 940 && v14(0x1C) == 180 && v14(0x10) == 83450 % 1800 / 5 && L[0xBF42] == 4 && L[0xBF43] == 2 && L[0xBF49] == 2 && L[0x9F14] == 0x7F && L[0xB349] == 2 && L[0xB04A] == 0x0D && L[0x9F18] == 0x7F && L[0x9F1C] == 0 && L[0x9F5D] == 0;
         const int n = sent;
         for (int i = 0; i < 4; i++) j.update(2, i, l, true);
         ok &= sent == n;                                // unverändert: nichts senden

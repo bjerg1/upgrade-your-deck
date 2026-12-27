@@ -28,13 +28,13 @@ void JogInfo::update(double now, int d, const jog::Live& l, bool master_tempo)
     one(d, 0x9F, (uint8_t)(0x5D + d), l.loaded ? 0 : 0x7F);             // 7F = Angaben ausblenden
     one(d, 0xBF, (uint8_t)(0x09 + d), 1);                               // Ring weiß
     if (!l.loaded) return;
-    const uint32_t s = l.pos_ms / 1000;
+    const uint32_t s = (l.dur_ms > l.pos_ms ? l.dur_ms - l.pos_ms : 0) / 1000;
     two(d, (uint8_t)(0x10 + d), degrees(l.pos_ms));
     two(d, (uint8_t)(0x1C + d), degrees(l.cue_ms));
     two(d, (uint8_t)(0x14 + d), std::clamp((int)lround(l.bpm * 10), 0, 9999));
     // Am Gerät gesehen: 1000 = +0.0 %. Zehntel Prozent, obwohl die Liste einen größeren Höchstwert nennt
     two(d, (uint8_t)(0x18 + d), std::clamp((int)lround(1000 + l.pct * 10), 0, 2000));
-    one(d, 0x9F, (uint8_t)(0x14 + d), 0);                               // vergangene Zeit
+    one(d, 0x9F, (uint8_t)(0x14 + d), 0x7F);                            // Restzeit, wie auf den Deck-Screens
     one(d, 0xBF, (uint8_t)(0x42 + 2 * d), std::min<int>(s / 60, 99));
     one(d, 0xBF, (uint8_t)(0x43 + 2 * d), s % 60);
     // Reihenfolge wie beim DDJ-1000, am Gerät gesehen: 5 = D, 9 = E. Angenommen: 0 = keine

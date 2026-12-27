@@ -36,7 +36,7 @@ B6           0D+20     headphones-level
 90-93        16        crossfader-side   1-4              a
 90-93        1D        crossfader-side   1-4              thru
 90-93        18        crossfader-side   1-4              b
-96           00-05     color-fx-select   space,dub-echo,crush,pitch,noise,filter   # the same button again: off
+96           00-05     color-fx          space,dub-echo,crush,pitch,noise,filter   # the DDJ remembers which one is on
 
 # Jog wheels
 90-93        36        jog-touch         1-4
@@ -51,16 +51,17 @@ B0-B3        21        jog-turn          1-4  back-3F     # outer edge
 90-93        48        to-start          1-4              # SHIFT + CUE
 90-93        5E        beat-jump         1-4              -4
 90-93        5F        beat-jump         1-4              4
-90-93        61        track-search      1-4              -1   # SHIFT + BEAT JUMP
-90-93        62        track-search      1-4              1
+90-93        61        beat-jump         1-4              -16  # with SHIFT
+90-93        62        beat-jump         1-4              16
 90-93        70        fast-search       1-4              -1   # BEAT JUMP held
 90-93        71        fast-search       1-4              1
 90-93        58        sync              1-4
 90-93        5C        master            1-4              # SHIFT + BEAT SYNC
-90-93        10        loop-in           1-4
-90-93        11        loop-out          1-4
-90-93        51        loop-half         1-4              # CUE/LOOP CALL
-90-93        53        loop-double       1-4
+90-93        10        loop-in-half      1-4              # while a loop is running: half
+90-93        11        loop-out-double   1-4              # while a loop is running: double
+90-93        51        cue-call          1-4              -1   # CUE/LOOP CALL: memory cues
+90-93        53        cue-call          1-4              1
+90-93        4D        reloop            1-4              # SHIFT + OUT
 90-93        14        loop-toggle       1-4              4
 90-93        50        reloop            1-4              # SHIFT + 4 BEAT
 90-93        35        quantize          1-4

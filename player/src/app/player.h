@@ -51,6 +51,7 @@ public:
     bool synced(int d) const { return sync_on_[d]; }
     double loop_beats(int d);                   // Länge des Loops in Schlägen, 0 = keiner
     void track_search(int d, int dir);          // -1: an den Anfang, dort noch einmal: voriger Track; +1: nächster aus der Playlist
+    void cue_call(int d, int dir);
     void fast_search(int d, int dir) { fast_[d] = dir; }            // gedrückt halten: schnell vor oder zurück
     double fx_bpm(double now);                  // Tempo, das für die Beat FX gilt
     void browse_key(Browse::Key k, int val);

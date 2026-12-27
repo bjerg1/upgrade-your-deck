@@ -85,6 +85,9 @@ void Control::midi(uint8_t st, uint8_t n, uint8_t v)
     case Act::LOOP_OUT: k.send(Deck::LOOP_OUT); break;
     case Act::LOOP_HALF: k.send(Deck::LOOP_HALF); break;
     case Act::LOOP_DOUBLE: k.send(Deck::LOOP_DOUBLE); break;
+    case Act::LOOP_IN_HALF: k.send(k.loop_on ? Deck::LOOP_HALF : Deck::LOOP_IN); break;         // eine Taste für beides
+    case Act::LOOP_OUT_DOUBLE: k.send(k.loop_on ? Deck::LOOP_DOUBLE : Deck::LOOP_OUT); break;
+    case Act::CUE_CALL: p_.cue_call(d, val); break;
     case Act::LOOP_TOGGLE: if (k.loop_on) k.send(Deck::LOOP_EXIT); else k.send(Deck::LOOP_BEATS, a.val); break;
     case Act::RELOOP: k.send(Deck::RELOOP); break;
     case Act::QUANTIZE: k.send(Deck::QUANTIZE); break;
