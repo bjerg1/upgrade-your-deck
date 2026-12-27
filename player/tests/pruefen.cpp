@@ -589,6 +589,8 @@ static void test_mapping(const std::string& data)
         m = Mapping::load(upath(CONTROLLERS "/ddj-flx10.txt"), e); c.use(&m);      // so aufgenommen: 7F beim Einschalten, 00 erst beim Ausschalten oder Wechseln
         c.midi(0x96, 5, 0x7F); ok = e.empty() && x.ch[0].cfx_type == CFX_FILTER; c.midi(0x96, 5, 0); c.midi(0x96, 4, 0x7F); ok &= x.ch[0].cfx_type == CFX_NOISE; c.midi(0x96, 4, 0); ok &= x.ch[0].cfx_type == -1;
         check(ok, "Color FX am DDJ-FLX10: ein Druck an, ein Druck aus");
+        p.fx.on(false); c.midi(0x94, 0x46, 0x7F); ok = p.fx.is_on(); c.midi(0x94, 0x47, 0x7F); c.midi(0x94, 0x47, 0); ok &= p.fx.is_on(); c.midi(0x94, 0x46, 0); ok &= !p.fx.is_on();
+        check(ok, "Beat FX am DDJ-FLX10: das Gerät meldet den Zustand");
 
         // ein einfaches Gerät: zwei Seiten für vier Decks, SHIFT als eigene Taste, Endlosregler, Beat FX auf den Pads
         m = Mapping::parse(HEAD + "90 3F shift\n90 48 switch-deck left\n90 54 headphones left\n90 36 jog-touch left\nB0 13 fader left\nB0 04 trim left back-41\nB0 07 high left back-3F reversed\nB0 08 low left back-7F\n"

@@ -13,6 +13,8 @@ All SysEx messages start with `F0 00 40 05 00 00 04 01 00`. Unlike the DDJ-1000,
 
 Note `9F 00`–`9F 03` with `7F`: a track is loaded on deck 1–4.
 
+After that BEAT FX ON/OFF sends its state as note `94 46` (`7F` on, `00` off), as on the DDJ-1000. The public MIDI list only has `94 47`, which counts for the normal MIDI mode. rekordbox lights the lamps `94 46`, `4D`, `66` and `6B`.
+
 ## Displays (HID, endpoint 05, 128 bytes)
 
 Byte 0 = deck × 16, byte 1 = type. Reports with several parts: number (u16) from byte 2, count (u16) from byte 4, then 122 bytes of content.
@@ -49,4 +51,4 @@ After loading: empty `30`, `30`, `2D`, `39`, `2B`, `33`, and about 0.4 s later `
 
 ## Jog wheels (HID, endpoint 84, 1000 per second)
 
-The reports look like those of the DDJ-1000. The wheels were not moved in the recording, so bytes 5–8 (position) and the touch bits in byte 2 are assumed. If the device also sends the jog wheels over MIDI, the player uses MIDI. The log says which one it was.
+The reports look like those of the DDJ-1000. The device also sends the wheels over MIDI, as in the normal MIDI mode, and the player uses that. Bytes 5–8 (position) moved together with the wheels. The touch bits in byte 2 are assumed.

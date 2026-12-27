@@ -87,7 +87,7 @@ B0-B3        21        jog-turn          1-4  back-3F     # outer edge
 
 # Beat FX
 B4           02+20     fx-level
-94           47        fx-toggle                          # GUESSED: press and release. If it sends a state, write fx-on
+94           46        fx-on                              # the DDJ remembers on and off. Without the unlock line it sends 47 instead: 94 47 fx-toggle
 94           10-16     fx-target         1,2,3,4,master,none,none
 94           20-2D     fx-select         1-14             # position 10 is STRETCH on the device, the player uses PITCH
 94           4A        fx-beat           -1
@@ -120,7 +120,10 @@ B6           64        zoom                               # SHIFT + browse knob
 90-93        5C        master            1-4
 90-93        65        key-sync          1-4
 90-93        1A        master-tempo      1-4
-94           47,43     fx-on
+94           46,4D     fx-on
+94           43        always            on=00
+94           66        fx-auto
+94           6B        fx-tap
 9F           00-03     loaded            1-4
 9F           14-17     always            on=7F                                    # jog displays count the time down
 96           00-05     color-fx          space,dub-echo,crush,pitch,noise,filter
