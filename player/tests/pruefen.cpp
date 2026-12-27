@@ -885,10 +885,10 @@ static void test_diagnose()
         // Jog-Anzeige des DDJ-FLX10 über MIDI, Werte aus der öffentlichen Liste
         std::map<int, int> L; int sent = 0;
         JogInfo j([&](uint8_t s, uint8_t n, uint8_t v) { L[s << 8 | n] = v; sent++; });
-        jog::Live l; l.loaded = true; l.bpm = 145; l.pos_ms = 83450; l.cue_ms = 900; l.key = 0x82; l.master = true;
+        jog::Live l; l.loaded = true; l.bpm = 145; l.pos_ms = 83450; l.cue_ms = 900; l.key = 0x82; l.master = true; l.pct = -6;
         for (int i = 0; i < 4; i++) j.update(1, i, l, true);
         auto v14 = [&](int n) { return L[0xBF00 | n] * 128 + L[0xBF00 | (n + 0x20)]; };
-        bool ok = v14(0x14) == 1450 && v14(0x17) == 1450 && v14(0x18) == 5000 && v14(0x1C) == 180 && v14(0x10) == 83450 % 1800 / 5 && L[0xBF42] == 1 && L[0xBF43] == 23 && L[0xBF49] == 23 && L[0xB349] == 2 && L[0xB04A] == 0x0D && L[0x9F18] == 0x7F && L[0x9F1C] == 0 && L[0x9F5D] == 0;
+        bool ok = v14(0x14) == 1450 && v14(0x17) == 1450 && v14(0x18) == 940 && v14(0x1C) == 180 && v14(0x10) == 83450 % 1800 / 5 && L[0xBF42] == 1 && L[0xBF43] == 23 && L[0xBF49] == 23 && L[0xB349] == 2 && L[0xB04A] == 0x0D && L[0x9F18] == 0x7F && L[0x9F1C] == 0 && L[0x9F5D] == 0;
         const int n = sent;
         for (int i = 0; i < 4; i++) j.update(2, i, l, true);
         ok &= sent == n;                                // unverändert: nichts senden

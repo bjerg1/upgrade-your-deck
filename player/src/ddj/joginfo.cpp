@@ -32,12 +32,12 @@ void JogInfo::update(double now, int d, const jog::Live& l, bool master_tempo)
     two(d, (uint8_t)(0x10 + d), degrees(l.pos_ms));
     two(d, (uint8_t)(0x1C + d), degrees(l.cue_ms));
     two(d, (uint8_t)(0x14 + d), std::clamp((int)lround(l.bpm * 10), 0, 9999));
-    // Die Liste nennt 0 bis 9999 für -100 bis +100 %. Angenommen: gleichmäßig verteilt, 5000 = 0 %. Am Gerät noch nicht bestätigt.
-    two(d, (uint8_t)(0x18 + d), std::clamp((int)lround(5000 + l.pct * 50), 0, 9999));
+    // Am Gerät gesehen: 1000 = +0.0 %. Zehntel Prozent, obwohl die Liste einen größeren Höchstwert nennt
+    two(d, (uint8_t)(0x18 + d), std::clamp((int)lround(1000 + l.pct * 10), 0, 2000));
     one(d, 0x9F, (uint8_t)(0x14 + d), 0);                               // vergangene Zeit
     one(d, 0xBF, (uint8_t)(0x42 + 2 * d), std::min<int>(s / 60, 99));
     one(d, 0xBF, (uint8_t)(0x43 + 2 * d), s % 60);
-    // 25 Werte: angenommen 0 = keine und dann die Reihenfolge des DDJ-1000. Die Tabelle steht in der Liste nur als Bild.
+    // Reihenfolge wie beim DDJ-1000, am Gerät gesehen: 5 = D, 9 = E. Angenommen: 0 = keine
     one(d, (uint8_t)(0xB0 + d), 0x49, l.key > 0x80 && l.key <= 0x98 ? l.key - 0x80 : 0);
     one(d, (uint8_t)(0xB0 + d), 0x4A, std::clamp(0x0D + l.shift, 1, 0x19));
     one(d, 0x9F, 0x5B, 0x7F);                                           // Tonart als 8A, 9B
