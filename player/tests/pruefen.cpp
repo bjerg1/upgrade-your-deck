@@ -16,6 +16,7 @@
 #include "ddj/leds.h"
 #include "app/control.h"
 #include "app/diagnose.h"
+#include "ddj/joginfo.h"
 #include "ddj/fxscreen.h"
 #include "app/beatfx_ctl.h"
 #include "library/library.h"
@@ -606,7 +607,7 @@ static void test_mapping(const std::string& data)
         const std::string f = p.fx.name();
         tap(0x97, 0); ok = p.fx.is_on(); tap(0x97, 0); ok &= !p.fx.is_on(); tap(0x97, 2); ok &= f != p.fx.name(); tap(0x97, 1); ok &= f == p.fx.name(); tap(0x97, 1); tap(0x97, 1); ok &= std::string(p.fx.name()) == "MOBIUS TRI"; tap(0x97, 2); tap(0x97, 2);
         for (int i = 0; i < 3; i++) tap(0x97, 4);
-        ok &= fabs(p.mix.fx.level - 0.3f) < 1e-5; tap(0x97, 3); ok &= fabs(p.mix.fx.level - 0.2f) < 1e-5; tap(0x97, 5); ok &= p.mix.fx_target == 1; tap(0x97, 6); ok &= x.ch[3].cfx_type == CFX_NOISE;
+        ok &= fabs(p.mix.fx.level - 0.3f) < 1e-5; tap(0x97, 3); ok &= fabs(p.mix.fx.level - 0.2f) < 1e-5; tap(0x97, 5); ok &= p.mix.fx_target == 1; tap(0x97, 6); ok &= x.ch[3].cfx_type == CFX_NOISE; tap(0x97, 6); ok &= x.ch[3].cfx_type == -1 && x.ch[0].cfx_type == -1; tap(0x97, 6); ok &= x.ch[0].cfx_type == CFX_NOISE;
         const std::string b0 = p.fx.value(); c.midi(0x90, 0x3F, 0x7F); tap(0x97, 2); c.midi(0x90, 0x3F, 0); ok &= b0 != p.fx.value();
         check(ok, "Beat FX und Color FX ganz auf Pads");
         check(m.needed() == "play, cue, tempo, load" && m.missing().find("crossfader") != std::string::npos, "fehlende Bedienung wird genannt");
@@ -880,6 +881,20 @@ static void test_diagnose()
         check(e.size() == 2, "Fehler in der Schrittliste werden gemeldet");
     }
     e.clear();
+    {
+        // Jog-Anzeige des DDJ-FLX10 über MIDI, Werte aus der öffentlichen Liste
+        std::map<int, int> L; int sent = 0;
+        JogInfo j([&](uint8_t s, uint8_t n, uint8_t v) { L[s << 8 | n] = v; sent++; });
+        jog::Live l; l.loaded = true; l.bpm = 145; l.pos_ms = 83450; l.cue_ms = 900; l.key = 0x82; l.master = true;
+        for (int i = 0; i < 4; i++) j.update(1, i, l, true);
+        auto v14 = [&](int n) { return L[0xBF00 | n] * 128 + L[0xBF00 | (n + 0x20)]; };
+        bool ok = v14(0x14) == 1450 && v14(0x17) == 1450 && v14(0x18) == 5000 && v14(0x1C) == 180 && v14(0x10) == 83450 % 1800 / 5 && L[0xBF42] == 1 && L[0xBF43] == 23 && L[0xBF49] == 23 && L[0xB349] == 2 && L[0xB04A] == 0x0D && L[0x9F18] == 0x7F && L[0x9F1C] == 0 && L[0x9F5D] == 0;
+        const int n = sent;
+        for (int i = 0; i < 4; i++) j.update(2, i, l, true);
+        ok &= sent == n;                                // unverändert: nichts senden
+        l.loaded = false; j.update(3, 0, l, true); ok &= L[0x9F5D] == 0x7F && sent == n + 1;
+        check(ok, "Jog-Anzeige DDJ-FLX10: Werte nach Liste, nur Änderungen");
+    }
     Diagnose d(Diagnose::parse("[A]\nrest | r\nbutton shift | SHIFT\nbutton play 1 | PLAY\nbutton cue 1 | CUE\nturn jog-turn 1 | JOG\nknob tempo 1 | TEMPO\nknob fader 1 | FADER\nbutton to-start 1 | SHIFT + CUE\nbutton master 1 | SHIFT + SYNC\nbutton fx-on | FX\nturn browse-turn | BROWSE\nbutton sync 1 | SYNC\n", e));
     double t = 1;
     auto m = [&](int s, int n, int v) { d.midi((uint8_t)s, (uint8_t)n, (uint8_t)v, t += 0.01); };

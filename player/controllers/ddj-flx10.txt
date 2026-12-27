@@ -12,6 +12,8 @@ outputs   = 1 2 3 4             # GUESSED: master left, right, headphones left, 
 jog-steps = 12960               # steps per turn. Measured on the device: 12942 in one turn by hand, so the same as the DDJ-1000
 level-scale = -37.5:07 -34.5:0E -31.5:15 -28.5:1D -25.5:24 -22.5:2B -19.5:32 -16.5:3A -13.5:41 -10.5:48 -7.5:4F -4.5:57 -1.5:5E 1.5:65 4.5:6D 7.5:74 10.5:7B 13.5:7F   # GUESSED: measured on the DDJ-1000
 
+jog-info  = ddj-flx10           # BPM, tempo, time, key and markers on the jog displays. No waveform, no cover
+
 # No lines for unlock, jog-wheels, jog-displays and fx-display: that code only fits the DDJ-1000.
 # Without them the player does not know the position of a knob or fader until it is moved once.
 
@@ -34,10 +36,7 @@ B6           0D+20     headphones-level
 90-93        16        crossfader-side   1-4              a
 90-93        1D        crossfader-side   1-4              thru
 90-93        18        crossfader-side   1-4              b
-96           01        color-fx-select   dub-echo
-96           03        color-fx-select   pitch
-96           04        color-fx-select   noise
-96           05        color-fx-select   filter           # SPACE (00) and CRUSH (02) do not exist in the player
+96           00-05     color-fx-select   space,dub-echo,crush,pitch,noise,filter   # the same button again: off
 
 # Jog wheels
 90-93        36        jog-touch         1-4
@@ -117,5 +116,6 @@ B6           64        zoom                               # SHIFT + browse knob
 90-93        65        key-sync          1-4
 90-93        1A        master-tempo      1-4
 94           47,43     fx-on
+96           00-05     color-fx          space,dub-echo,crush,pitch,noise,filter
 97-9E        00-07     hot-cue           1,1,2,2,3,3,4,4  1-8                             # every pad in one color, 7F
 B0-B3        02        level             1-4              # only if the channel input is PC-A or PC-B

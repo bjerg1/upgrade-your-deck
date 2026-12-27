@@ -29,7 +29,7 @@ const LampInfo LAMPS[] = {
     {"always", Show::ALWAYS}, {"play", Show::PLAY, true}, {"deck-shown", Show::SHOWN, true}, {"cue", Show::CUE, true}, {"loaded", Show::LOADED, true}, {"headphones", Show::HEADPHONES, true}, {"loop", Show::LOOP, true},
     {"loop-in", Show::LOOP_IN, true}, {"loop-out", Show::LOOP_OUT, true}, {"beat-loop", Show::BEAT_LOOP, true, BEATS}, {"beat-loop-pad", Show::BEAT_LOOP_PAD, true, BEATS}, {"hot-cue", Show::HOT_CUE, true, COUNT, HOTS},
     {"quantize", Show::QUANTIZE, true}, {"slip", Show::SLIP, true}, {"slip-running", Show::SLIPPING, true}, {"vinyl", Show::VINYL, true}, {"reverse", Show::REVERSE, true}, {"sync", Show::SYNC, true}, {"master", Show::MASTER, true},
-    {"master-tempo", Show::MASTER_TEMPO, true}, {"key-sync", Show::KEY_SYNC, true}, {"level", Show::LEVEL, true}, {"level-above", Show::LEVEL_ABOVE, true, DB}, {"fx-on", Show::FX_ON}, {"fx-auto", Show::FX_AUTO}, {"fx-tap", Show::FX_TAP},
+    {"master-tempo", Show::MASTER_TEMPO, true}, {"key-sync", Show::KEY_SYNC, true}, {"level", Show::LEVEL, true}, {"level-above", Show::LEVEL_ABOVE, true, DB}, {"fx-on", Show::FX_ON}, {"fx-auto", Show::FX_AUTO}, {"fx-tap", Show::FX_TAP}, {"color-fx", Show::COLOR_FX, false, CFX},
 };
 
 using Words = std::vector<std::string>;
@@ -109,7 +109,7 @@ std::vector<double> values(const std::string& s, Val k, int max)
         if (k == JUMP) v.push_back(w[0] == '-' ? -fraction(w.substr(1)) : fraction(w));
         if (k == DB) v.push_back(decibel(w));
         if (k == SIDE) v.push_back(pick(w, {"a", "thru", "b"}));
-        if (k == CFX) v.push_back(pick(w, {"dub-echo", "pitch", "noise", "filter"}));
+        if (k == CFX) v.push_back(pick(w, {"dub-echo", "pitch", "noise", "filter", "space", "crush"}));
         if (k == TARGET) { double t = pick(w, {"1", "2", "3", "4", "master", "none"}); v.push_back(t > DECKS ? -1 : t); }
     }
     return v;
@@ -169,6 +169,9 @@ void device(Mapping& m, const std::string& s)
     } else if (k == "unlock" || k == "jog-wheels" || k == "jog-displays" || k == "fx-display" || k == "hot-cue-colors") {
         if (v != "ddj-1000") bad("there is no code for " + mark(v) + " yet, only for ddj-1000. Leave the line out if the controller does not need it");
         (k == "unlock" ? m.unlock : k == "jog-wheels" ? m.jog_hid : k == "jog-displays" ? m.jog_displays : k == "fx-display" ? m.fx_display : m.cue_colors) = true;
+    } else if (k == "jog-info") {
+        if (v != "ddj-flx10") bad("there is no code for " + mark(v) + " yet, only for ddj-flx10. Leave the line out if the controller does not need it");
+        m.jog_info = true;
     } else bad("unknown key " + mark(k));
 }
 
@@ -319,7 +322,7 @@ std::string Mapping::missing() const
     return list({{jog_hid || has(*this, {Act::JOG_TURN}), "jog wheels"}, {deck34, "decks 3 and 4"}, {has(*this, {Act::BROWSE_TURN}), "browse knob"}, {has(*this, {Act::TRIM}), "trim"}, {has(*this, {Act::HIGH, Act::MID, Act::LOW}), "EQ"},
                  {has(*this, {Act::CROSSFADER}), "crossfader"}, {has(*this, {Act::HEADPHONES}), "headphone cue"}, {has(*this, {Act::SYNC}), "sync"}, {has(*this, {Act::HOT_CUE}), "hot cues"}, {has(*this, {Act::LOOP_IN, Act::LOOP_TOGGLE, Act::BEAT_LOOP}), "loops"},
                  {has(*this, {Act::BEAT_JUMP}), "beat jump"}, {has(*this, {Act::SLIP}), "slip"}, {has(*this, {Act::MASTER_TEMPO}), "Master Tempo button"}, {has(*this, {Act::KEY_SYNC}), "Key Sync"}, {has(*this, {Act::FX_ON, Act::FX_TOGGLE}), "Beat FX"}, {has(*this, {Act::COLOR}), "Color FX"},
-                 {!lamps.empty(), "lamps"}, {std::any_of(lamps.begin(), lamps.end(), [](const Lamp& l) { return l.show == Show::LEVEL || l.show == Show::LEVEL_ABOVE; }), "level meters"}, {jog_displays, "jog displays"}, {fx_display, "Beat FX display"}});
+                 {!lamps.empty(), "lamps"}, {std::any_of(lamps.begin(), lamps.end(), [](const Lamp& l) { return l.show == Show::LEVEL || l.show == Show::LEVEL_ABOVE; }), "level meters"}, {jog_displays, jog_info ? "waveform and cover on the jog displays" : "jog displays"}, {fx_display, "Beat FX display"}});
 }
 
 // ---- Mitlesen ----

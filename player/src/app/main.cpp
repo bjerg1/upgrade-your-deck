@@ -7,6 +7,7 @@
 #include <cstring>
 #include <thread>
 #include "../ddj/handshake.h"
+#include "../ddj/joginfo.h"
 #include "../ddj/leds.h"
 #include "../ddj/fxscreen.h"
 #include "../platform/win/asio_out.h"
@@ -175,7 +176,8 @@ int main(int argc, char** argv)
     Handshake hs([](const uint8_t* m, int n) { ddj_sysex(m, n); });
     FxScreen fxs([&](const uint8_t* m, int n) { if (!dry) ddj_sysex(m, n); });
     Leds leds([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
-    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); };
+    JogInfo info([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
+    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); info.reset(); };
     auto lacks = [&](const Mapping& m) {
         if (std::string s = m.needed(); !s.empty()) say(m.name + ": the controller file still needs " + s);
         if (std::string s = m.missing(); !s.empty()) say(m.name + " runs without: " + s);
@@ -312,7 +314,7 @@ int main(int argc, char** argv)
         }
         if (pl.ddj_ok && !dry) {
             if (dev->unlock) hs.tick(now);
-            if (ready() && !had_lock) { had_lock = true; leds.reset(); if (dev->unlock) say("Jog displays unlocked"); }
+            if (ready() && !had_lock) { had_lock = true; leds.reset(); info.reset(); if (dev->unlock) say("Jog displays unlocked"); }
         }
         pl.tick(now);
         DeckLeds dl[DECKS + 2];                 // die letzten beiden: das links und das rechts gewählte Deck
@@ -329,7 +331,9 @@ int main(int argc, char** argv)
         if (ready()) {
             FxLeds fl;
             fl.on = pl.fx.is_on(); fl.autobpm = pl.fx.manual() == 0;
+            fl.color = color_fx_index(pl.mix.par.ch[0].cfx_type);
             leds.update(now, dl, fl);
+            if (dev && dev->jog_info) for (int i = 0; i < DECKS; i++) info.update(now, i, JogOut::live(pl, i, pl.view(i)), dl[i].master_tempo);
             if (dev && dev->fx_display) fxs.update(now, pl.fx.name(), pl.fx.value(), pl.fx_bpm(now));
         }
         if (now >= next_log) {                  // Aussetzer sofort sichtbar machen, sonst alle 5 Minuten ein Lebenszeichen

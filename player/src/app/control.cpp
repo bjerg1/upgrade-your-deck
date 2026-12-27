@@ -2,7 +2,8 @@
 #include <algorithm>
 #include <cmath>
 
-static const int FX[4] = {CFX_DUBECHO, CFX_PITCH, CFX_NOISE, CFX_FILTER};
+static const int FX[6] = {CFX_DUBECHO, CFX_PITCH, CFX_NOISE, CFX_FILTER, CFX_SPACE, CFX_CRUSH};
+int color_fx_index(int type) { for (int i = 0; i < 6; i++) if (FX[i] == type) return i; return -1; }
 
 void Control::use(const Mapping* m)
 {
@@ -117,11 +118,15 @@ void Control::midi(uint8_t st, uint8_t n, uint8_t v)
     case Act::COLOR_FX: {                               // gilt, solange die Nachricht anliegt; der DDJ hält selbst fest, welche Taste an ist
         cfx_[val] = on;
         int t = -1;
-        for (int i = 0; i < 4; i++) if (cfx_[i]) t = FX[i];
+        for (int i = 0; i < 6; i++) if (cfx_[i]) t = FX[i];
         for (auto& c : m.ch) c.cfx_type = t;
         break;
     }
-    case Act::COLOR_FX_SELECT: for (auto& c : m.ch) c.cfx_type = FX[val]; break;
+    case Act::COLOR_FX_SELECT: {                        // dieselbe Taste noch einmal: aus, die Stellung des Reglers zählt dann nicht
+        const int t = m.ch[0].cfx_type == FX[val] ? -1 : FX[val];
+        for (auto& c : m.ch) c.cfx_type = t;
+        break;
+    }
     case Act::BROWSE_PRESS: p_.browse_key(Browse::PRESS, p_.layer(0) + 1); break;
     case Act::LOAD: p_.browse_key(Browse::PRESS, d + 1); break;
     case Act::BROWSE_BACK: p_.browse_key(Browse::BACK, 0); break;

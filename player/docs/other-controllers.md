@@ -79,6 +79,7 @@ One line can describe several buttons, with ranges (`90-93`) and lists (`97,99,9
 | `jog-steps` | Steps per turn, needed for jog wheels. Turn the wheel once and add up the steps |
 | `level-scale` | Needed for the lamp `level`: from which level in dB which value is sent, for example `-20:10 -10:30 0:50 6:7F` |
 | `unlock`, `jog-wheels`, `jog-displays`, `fx-display`, `hot-cue-colors` | Name of a part that is written in code for one controller. So far there is only `ddj-1000`. **Leave these lines out for other controllers** |
+| `jog-info` | `ddj-flx10`: numbers and markers on the jog displays, with the MIDI messages from the public list. Only for the DDJ-FLX10 |
 | `usb` | USB number, only needed for `jog-wheels` and `jog-displays` |
 
 The deck screens on your monitors do not depend on any of this. They work without displays on the controller.
@@ -160,7 +161,7 @@ The player calculates the effects itself, the file only says which buttons opera
 | `fx-level-step` | `-1` or `1`. Weaker or stronger, if there is no knob for `fx-level` |
 | `fx-target` | `1` to `4`, `master` or `none`. Without it, the effect is on the master |
 | `fx-tap`, `fx-auto` | – |
-| `color-fx-select` | `dub-echo`, `pitch`, `noise` or `filter`. Without it, `color` is the filter |
+| `color-fx-select` | `dub-echo`, `pitch`, `noise`, `filter`, `space` or `crush`. The same button again switches it off. Without it, `color` is the filter |
 | `color-fx` | the same, but only on as long as the button is reported as pressed |
 
 ### [lamps]

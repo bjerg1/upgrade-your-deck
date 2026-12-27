@@ -16,10 +16,11 @@ private:
     Player& p_;
     const Mapping* m_ = nullptr;
     uint8_t cc_[16][128] = {{0}};
-    bool cfx_[4] = {false}, touch_[DECKS] = {false};
+    bool cfx_[6] = {false}, touch_[DECKS] = {false};
     int last_[2] = {-1, -1};
     int shift_ = 0;                                     // so viele SHIFT-Tasten sind gedrückt
     std::vector<Down> down_ = std::vector<Down>(2 * 16 * 128);          // gedrückte Tasten: das Loslassen gehört zur selben Bedienung und zum selben Deck
     float pos_[(int)Act::FX_LEVEL + 1][DECKS];          // Stellung der Endlosregler
     double rest_[DECKS] = {0};
 };
+int color_fx_index(int type);                   // Nummer der Taste wie in der Controller-Datei; -1 = kein Effekt

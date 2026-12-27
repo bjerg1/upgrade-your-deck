@@ -31,7 +31,7 @@ struct Mapping {
     int vid = 0, pid = 0;
     int outs[4] = {0, 1, 2, 3};                 // Master L R, Kopfhörer L R, ab 0
     double steps = 0;                           // Schritte je Umdrehung des Jogtellers
-    bool unlock = false, jog_hid = false, jog_displays = false, fx_display = false, cue_colors = false;     // Teile, die für ein Gerät im Code stehen, in der Datei mit Namen eingeschaltet
+    bool unlock = false, jog_hid = false, jog_displays = false, fx_display = false, jog_info = false, cue_colors = false;     // Teile, die für ein Gerät im Code stehen, in der Datei mit Namen eingeschaltet
     std::vector<Assign> at = std::vector<Assign>(2 * 2 * 16 * 128);
     std::vector<Lamp> lamps;
     std::vector<LevelStep> scale;               // Pegelanzeige: ab welchem Pegel welcher Wert
