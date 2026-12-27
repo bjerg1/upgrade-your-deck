@@ -112,8 +112,8 @@ function Test-Window([string]$file, $all, [int]$i) {
 }
 function Save-Screens([string]$file, $all, $role) {
   $ids = [Screens]::Ids()
-  $list = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($role[$i]) { @{ role = $role[$i]; at = $all[$i] -join ','; id = $ids[$i]; main = (Test-Window $file $all $i) } } })
-  ConvertTo-Json @{ screens = $list } -Depth 4 | Set-Content -LiteralPath $file -Encoding ascii
+  $list = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($role[$i]) { @{ role = $role[$i]; at = $all[$i] -join ','; id = $ids[$i]; main = (Test-Window $file $all $i); turn = [Screens]::Turn($ids[$i]) } } })
+  ConvertTo-Json @{ screens = $list; with = Get-ScreenSet } -Depth 4 | Set-Content -LiteralPath $file -Encoding ascii
 }
 function Get-ScreenText($all, $role) {
   $n = '', 'left decks', 'right decks', 'both sides'

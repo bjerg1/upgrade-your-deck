@@ -54,16 +54,19 @@ if ($script:stop) { Write-Host "`n  Not started. Please fix the point$(if ($scri
 if ($Check) { Write-Host "`n  Ready to start." -ForegroundColor Green; exit 0 }
 
 New-Item -ItemType Directory -Force $data | Out-Null
+if (-not $NoWindows -and $null -ne $role -and "$((Read-ScreenFile $file).with)" -ne (Get-ScreenSet)) {      # other screens than last time, for example the laptop is closed
+  Restore-Turns $file; Start-Sleep -Milliseconds 500; $all = [Screens]::All(); $role = Read-Screens $file $all
+}
 if ($SaveCuesToStick) { Set-Content -LiteralPath $cues $SaveCuesToStick.ToLower() -Encoding ascii }
 if (-not $NoWindows) {
   $old = "$data\monitors-swapped.txt"      # from the first beta
   $ask = $Setup -or $null -eq $role
   if ($null -eq $role) { $role = Get-ScreenGuess $all; if (Test-Path -LiteralPath $old) { $Swap = $true; $ask = $Setup; Remove-Item -LiteralPath $old } }
   if ($Swap) { [SetupForm]::Swap($role) }
-  if ($Setup) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
   if ($ask) {
     Write-Host "`n  Choose your screens in the window that just opened." -ForegroundColor Cyan
     if (-not [SetupForm]::Ask($all, $role)) { Write-Host "`n  Cancelled, nothing was changed.`n"; Start-Sleep -Seconds 1; exit 0 }
+    if ($Setup) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
   }
   Save-Screens $file $all $role
 }
