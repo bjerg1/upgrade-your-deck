@@ -5,8 +5,9 @@
 
 [device]
 name      = DDJ-FLX10
-midi      = DDJ-FLX10           # GUESSED
-audio     = DDJ-FLX10           # GUESSED
+midi      = DDJ-FLX10
+audio     = DDJ-FLX10 ASIO      # read from the device: 10 in, 4 out, 44100 Hz, buffer 256
+usb       = 2B73:0041
 outputs   = 1 2 3 4             # GUESSED: master left, right, headphones left, right
 jog-steps = 5760                # GUESSED: other projects use 1500 or 5760, nobody states a measurement. The recording adds up one turn
 level-scale = -37.5:07 -34.5:0E -31.5:15 -28.5:1D -25.5:24 -22.5:2B -19.5:32 -16.5:3A -13.5:41 -10.5:48 -7.5:4F -4.5:57 -1.5:5E 1.5:65 4.5:6D 7.5:74 10.5:7B 13.5:7F   # GUESSED: measured on the DDJ-1000
