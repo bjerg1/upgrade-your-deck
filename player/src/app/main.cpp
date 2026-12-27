@@ -274,12 +274,19 @@ int main(int argc, char** argv)
     double next_try = 0, next_log = now_s() + 30, next_stick = 0;
     std::string last_err;
     long l_late = 0, l_over = 0;
+    long seen_blocks = 0;
+    double seen_t = 0;
     while (!g_quit) {
         double now = now_s();
         if (now >= next_stick && pl.lib.tracks().empty()) {
             next_stick = now + 2;
             std::string s = stick.empty() ? find_stick() : stick;
             if (pl.open_stick(s)) say("USB stick " + s + " " + std::to_string(pl.lib.tracks().size()) + " Tracks");
+        }
+        // Bleibt der Treiber stehen (umgestellt, umgesteckt, zurückgesetzt), kommt kein Aufruf mehr: neu öffnen statt stumm bleiben
+        if (audio) {
+            if (g_asio.blocks != seen_blocks) { seen_blocks = g_asio.blocks; seen_t = now; }
+            else if (now - seen_t > 2) { say("Audio stopped, the driver sends no more blocks. Opening it again"); asio_close(); audio = false; next_try = now + 0.5; }
         }
         if (!dry && !audio && now >= next_try) {
             next_try = now + 3;
@@ -306,7 +313,7 @@ int main(int argc, char** argv)
                 if (asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = dev->audio + " ASIO driver not found";
                 else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
                 else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
-                else { audio = true; say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
+                else { audio = true; seen_t = now_s(); say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
             }
             { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
             if (!err.empty() && err != last_err) say(err);
