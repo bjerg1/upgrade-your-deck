@@ -1,5 +1,7 @@
 // Belegung eines Controllers aus controllers\*.txt: welche MIDI-Nachricht was bedeutet und welche Lampe was zeigt.
 #pragma once
+#include <map>
+#include <set>
 #include "../core/mixer.h"
 #include "../ddj/leds.h"
 
@@ -37,11 +39,27 @@ struct Mapping {
     const Assign& find(bool shift, bool knob, int ch, int num) const { return at[slot(shift, knob, ch, num)]; }
     std::string missing() const;                // was dieser Controller nicht hat, für die Meldung beim Start; leer = alles da
     std::string needed() const;                 // was zum Auflegen fehlt
+    static std::string label(const Assign& a);  // „play, deck 1“
     int controls() const { int n = 0; for (auto& a : at) n += a.act != Act::NONE && a.part != 2; return n; }
 
     static Mapping parse(const std::string& text, const std::string& file, std::vector<std::string>& err);      // err: „Datei, line 12: Grund“
     static Mapping load(const fs::path& p, std::vector<std::string>& err);
     static std::vector<fs::path> files(const fs::path& dir);            // alle *.txt, ohne die mit _ am Anfang
+};
+
+// Sagt zu jeder Nachricht, was sie laut Controller-Datei ist, und merkt sich, was noch nie kam. Reihenfolge egal.
+class NameMonitor {
+public:
+    explicit NameMonitor(Mapping m) : m_(std::move(m)) {}
+    std::string midi(uint8_t st, uint8_t n, uint8_t v, double now);     // fertige Zeilen oder leer
+    std::string flush(double now);                                      // Regler und Drehgeber, sobald sie ruhen
+    std::string open() const;                                           // was zum Auflegen gehört und noch nicht kam
+private:
+    struct Move { const Assign* a; double last; int lo, hi, v; long sum; };
+    Mapping m_;
+    bool shift_ = false;
+    std::map<int, Move> moves_;
+    std::set<std::string> seen_;
 };
 
 // Zeigt ankommende Nachrichten so, wie sie in der Datei stehen müssen. Ein gedrehter Regler gibt eine Zeile, sobald er ruht.

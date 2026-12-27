@@ -16,6 +16,7 @@ extern "C" {
 #include <mutex>
 #include <thread>
 #include "../../app/diagnose.h"
+#include "../../app/mapping.h"
 #include "asio_out.h"
 #include "diag_win.h"
 
@@ -105,6 +106,12 @@ void midi_close()
     midiInClose(M.in);
     M.in = nullptr;
 }
+NameMonitor* N = nullptr;                               // nur im freien Modus
+void show_name(double t, const std::string& s)
+{
+    std::istringstream in(s);
+    for (std::string l; std::getline(in, l);) { printf("%s\n", l.c_str()); raw.line(t, "NAME" + l); }
+}
 void pump()
 {
     std::vector<Event> v;
@@ -115,6 +122,7 @@ void pump()
             if (st == 0xFE || st == 0xF8) continue;     // Lebenszeichen und Takt kommen ständig
             raw.line(e.t, form("midi  %02X %02X %02X", st, a, b), false);
             D->midi(st, a, b, e.t);
+            if (N) show_name(e.t, N->midi(st, a, b, e.t));
             continue;
         }
         if (!e.h->dwBytesRecorded) continue;
@@ -252,7 +260,7 @@ bool save(const std::string& path, const std::string& s)
 }
 }
 
-int diagnose_run(const std::string& part, const std::string& root, const std::string& data, std::atomic<bool>& quit)
+int diagnose_run(const std::string& part, const std::string& root, const std::string& data, std::atomic<bool>& quit, bool free)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
     const Bytes sb = slurp(upath(root + "/diagnose/steps.txt"));
@@ -260,6 +268,8 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
     auto steps = Diagnose::parse(std::string(sb.begin(), sb.end()), err);
     for (auto& e : err) printf("  diagnose\\steps.txt, %s\n", e.c_str());
     if (steps.empty()) { printf("  diagnose\\steps.txt is missing or empty.\n"); return 1; }
+
+    if (free) steps = Diagnose::parse("[Free recording]\nfree | Everything, in any order\n", err);
 
     DiagInfo info;
     const std::string want = part.empty() ? "DDJ" : part;
@@ -299,6 +309,16 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
 
     Diagnose d(std::move(steps));
     D = &d;
+    std::unique_ptr<NameMonitor> names_of;
+    if (free) {
+        for (auto& f : Mapping::files(upath(root + "/controllers"))) {
+            std::vector<std::string> bad;
+            Mapping m = Mapping::load(f, bad);
+            if (bad.empty() && info.midi.find(m.midi) != std::string::npos) names_of = std::make_unique<NameMonitor>(std::move(m));
+        }
+        if (!names_of) { printf("  There is no controller file for %s yet. Start without --free.\n", info.midi.c_str()); fclose(raw.f); fclose(inf); return 1; }
+        N = names_of.get();
+    }
     if (!midi_open(dev)) { printf("  %s is in use. Close rekordbox, Serato, the player and every other DJ program, then start again.\n", info.midi.c_str()); fclose(raw.f); fclose(inf); return 1; }
     hid_open(inf);
     fflush(inf);
@@ -309,11 +329,17 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
         return save(dir + "/controller-draft.txt", d.draft(info)) && ok;
     };
     printf("\n  Recording %s\n  Folder: %s\n\n", info.midi.c_str(), fs::absolute(upath(dir), ec).lexically_normal().u8string().c_str());
+    if (free) {
+        printf("  Press and move whatever you like, in any order, one after the other. The name shows up here.\n");
+        printf("  Name is right: go on. Name is wrong: type what you really pressed, then Enter.\n");
+        printf("  Enter alone = what is still missing      q and Enter = finish\n\n");
+    } else {
     printf("  Do what the line says. After a button or a knob it goes on by itself.\n");
     printf("  Your controller does not have it? Press Enter. Never use another button instead.\n");
     printf("  Enter = next (also if nothing happens)   b = back, repeat the last step   g 40 = go to step 40\n");
     printf("  any other text = note for this step      i = ask the controller for its identity   q = finish\n");
     printf("  Everything is saved after every step.\n");
+    }
     if (H.empty()) printf("\n  No HID part found, only MIDI is recorded.\n");
 
     // Eigener Faden, weil das Lesen der Tastatur wartet; er endet mit dem Programm
@@ -323,7 +349,7 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
 
     std::string section;
     auto show = [&] {
-        if (d.finished()) return;
+        if (d.finished() || free) return;
         const DiagStep& s = d.step();
         if (s.part != section) { section = s.part; printf("\n  --- %s ---\n", section.c_str()); }
         raw.line(now_s(), form("STEP  %d  ", d.at() + 1) + s.text);
@@ -343,7 +369,9 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
         { std::lock_guard<std::mutex> l(km); if (!keys.empty()) { k = keys.front(); keys.pop_front(); typed = true; } }
         if (typed) {
             while (!k.empty() && isspace((unsigned char)k.back())) k.pop_back();
-            if (k.empty()) move(d.at() + 1);
+            if (free && k.empty()) { const std::string o = N->open(); printf("  Still missing: %s\n", o.empty() ? "nothing, you are done. Type q and Enter." : o.c_str()); }
+            else if (free && k != "q" && k != "Q") { d.note(k); raw.line(now_s(), "NOTE  " + k); printf("       noted\n"); store(); }
+            else if (k.empty()) move(d.at() + 1);
             else if (k == "q" || k == "Q") break;
             else if (k == "b" || k == "B") move(std::max(0, d.at() - 1));
             else if (k == "i" || k == "I") ask_identity(info.midi);
@@ -351,6 +379,7 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
             else { d.note(k); raw.line(now_s(), "NOTE  " + k); printf("     noted\n"); }
         } else if (there && d.done(now_s())) move(d.at() + 1);
         const double now = now_s();
+        if (N) show_name(now, N->flush(now));
         if (now >= next_flush) { next_flush = now + 0.5; raw.flush(); }
         if (now >= next_look) {                         // Kabel gezogen oder Gerät aus: warten und neu verbinden
             next_look = now + 1;
@@ -373,6 +402,7 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
         Sleep(5);
     }
     pump();
+    N = nullptr;
     const bool ok = store();
     const double secs = now_s() - raw.t0;
     for (auto& x : H) fprintf(inf, "hid%d       = %ld reports in %.0f s\n", x->id, x->reports.load(), secs);

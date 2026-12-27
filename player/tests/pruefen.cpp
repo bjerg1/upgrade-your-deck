@@ -850,6 +850,20 @@ static void test_diagnose()
     printf("Diagnose\n");
     std::vector<std::string> e;
     {
+        NameMonitor n(Mapping::load(upath(CONTROLLERS "/ddj-flx10.txt"), e));
+        const std::string before = n.open();
+        bool ok = e.empty() && n.midi(0x90, 0x0B, 127, 1) == "  ok   play, deck 1\n" && n.midi(0x90, 0x0B, 0, 1).empty();
+        for (int i = 127; i >= 0; i--) ok &= n.midi(0xB1, 0x13, (uint8_t)i, 1).empty() && n.midi(0xB1, 0x33, 0, 1).empty();
+        for (int i = 0; i < 10; i++) n.midi(0xB0, 0x22, 0x3E, 1);
+        ok &= n.flush(1.1).empty();
+        const std::string s = n.flush(2);
+        ok &= s.find("jog-turn, deck 1  backward 20 steps") != std::string::npos && s.find("fader, deck 2  now at 0 %, whole way") != std::string::npos;
+        ok &= n.midi(0x9F, 0x7E, 127, 2).find("??   9F 7E") != std::string::npos && n.midi(0xF8, 0, 0, 2).empty();
+        ok &= before.find("play, deck 1") != std::string::npos && n.open().find("play, deck 1") == std::string::npos && n.open().find("play, deck 2") != std::string::npos;
+        if (!ok) printf("%s%s\n", s.c_str(), n.open().c_str());
+        check(ok, "freier Modus: Name, Stellung, Richtung und was noch fehlt");
+    }
+    {
         const Bytes b = slurp(upath(CONTROLLERS "/../diagnose/steps.txt"));
         const auto s = Diagnose::parse(std::string(b.begin(), b.end()), e);
         for (auto& x : e) printf("    %s\n", x.c_str());

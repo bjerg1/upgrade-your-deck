@@ -92,7 +92,7 @@ int main(int argc, char** argv)
     { std::error_code e; if (!fs::exists(upath(root + "/web"), e)) root += "/../.."; }
     std::string stick, web = root + "/web", data = root + "/data", joglog, only;
     int port = 8790;
-    bool dry = false, stick_ro = false, check = false, diag = false;
+    bool dry = false, stick_ro = false, check = false, diag = false, diag_free = false;
     std::string diag_part;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
@@ -105,15 +105,16 @@ int main(int argc, char** argv)
         else if (a == "--controller") { only = v; i++; }
         else if (a == "--check-controllers") check = true;
         else if (a == "--midi-monitor") { SetConsoleCtrlHandler([](DWORD) -> BOOL { g_quit = true; Sleep(500); return TRUE; }, TRUE); return midi_monitor(v); }
+        else if (a == "--free") diag_free = true;
         else if (a == "--diagnose") { diag = true; if (!v.empty() && v.rfind("--", 0) != 0) { diag_part = v; i++; } }
         else if (a == "--jog-log") { joglog = v; i++; }
-        else { printf("Options: --stick D:  --port 8790  --stick-read-only  --no-ddj  --web FOLDER  --data FOLDER\n         --controller FILE  --check-controllers  --midi-monitor [PART OF THE NAME]  --diagnose [PART OF THE NAME]\n"); return a == "--help" ? 0 : 2; }
+        else { printf("Options: --stick D:  --port 8790  --stick-read-only  --no-ddj  --web FOLDER  --data FOLDER\n         --controller FILE  --check-controllers  --midi-monitor [PART OF THE NAME]  --diagnose [PART OF THE NAME] [--free]\n"); return a == "--help" ? 0 : 2; }
     }
     SetConsoleOutputCP(CP_UTF8);
     if (diag) {
         // Aufnahme eines Controllers, der Player selbst läuft dabei nicht. Schließen des Fensters: kurz warten, bis gesichert ist
         SetConsoleCtrlHandler([](DWORD) -> BOOL { g_quit = true; Sleep(2500); return TRUE; }, TRUE);
-        const int r = diagnose_run(diag_part, root, data, g_quit);
+        const int r = diagnose_run(diag_part, root, data, g_quit, diag_free);
         fflush(stdout);
         TerminateProcess(GetCurrentProcess(), (UINT)r);         // der Faden für die Tastatur wartet noch
     }

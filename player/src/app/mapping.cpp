@@ -359,3 +359,78 @@ std::string MidiMonitor::midi(uint8_t st, uint8_t n, uint8_t v, double now)
     else snprintf(b, sizeof b, "            # %02X %02X %02X, cannot be used in the file\n", st, n, v);
     return s + b;
 }
+
+std::string Mapping::label(const Assign& a)
+{
+    for (auto& i : ACTS) if (i.act == a.act) {
+        std::string s = i.name;
+        char b[40];
+        if (i.val != NO) { snprintf(b, sizeof b, " %g", a.val); s += b; }
+        if (i.deck) { snprintf(b, sizeof b, a.deck > 3 ? ", chosen deck" : ", deck %d", a.deck + 1); s += b; }
+        return s;
+    }
+    return "";
+}
+
+std::string NameMonitor::midi(uint8_t st, uint8_t n, uint8_t v, double now)
+{
+    if (st >= 0xF0) return "";
+    const int t = st & 0xF0, ch = st & 15;
+    const bool knob = t == 0xB0, on = t != 0x80 && v;
+    char b[120];
+    const Assign& a = t == 0x80 || t == 0x90 || knob ? m_.find(shift_, knob, ch, n & 127) : m_.at[0];
+    if (!(t == 0x80 || t == 0x90 || knob) || a.act == Act::NONE) {
+        snprintf(b, sizeof b, "%02X %02X", t == 0x80 ? 0x90 | ch : st, n);
+        // Das untere Byte eines Reglers und jede weitere Meldung desselben Reglers sagen nichts Neues
+        if ((!knob && !on) || (knob && !seen_.insert(b).second)) return "";
+        return std::string("  ??   ") + b + "  not in the controller file\n";
+    }
+    if (a.act == Act::SHIFT) shift_ = on;
+    if (a.part == 2) return "";
+    if (!knob) {
+        if (!on) return "";
+        seen_.insert(Mapping::label(a));
+        return "  ok   " + Mapping::label(a) + "\n";
+    }
+    auto [it, fresh] = moves_.insert({Mapping::slot(shift_, true, ch, n), Move{&a, now, v, v, v, 0}});
+    Move& m = it->second;
+    m.last = now;
+    m.lo = std::min(m.lo, (int)v);
+    m.hi = std::max(m.hi, (int)v);
+    m.v = v;
+    if (a.back) { const int d = a.back == 0x7F ? (v >= 64 ? v - 128 : v) : a.back == 0x3F ? v - 64 : (v >= 64 ? 64 - v : v); m.sum += a.reversed ? -d : d; }
+    return "";
+}
+std::string NameMonitor::flush(double now)
+{
+    std::string s;
+    for (auto it = moves_.begin(); it != moves_.end();) {
+        const Move& m = it->second;
+        if (now - m.last < 0.4) { ++it; continue; }
+        const std::string name = Mapping::label(*m.a);
+        char b[120];
+        if (m.a->back) snprintf(b, sizeof b, "  %s %ld steps\n", m.sum < 0 ? "backward" : "forward", labs(m.sum));
+        else snprintf(b, sizeof b, "  now at %.0f %%%s\n", (m.a->reversed ? 127 - m.v : m.v) / 1.27, m.lo <= 1 && m.hi >= 126 ? ", whole way" : "");
+        s += "  ok   " + name + b;
+        seen_.insert(name);
+        it = moves_.erase(it);
+    }
+    return s;
+}
+std::string NameMonitor::open() const
+{
+    static const std::set<Act> need = {Act::TEMPO, Act::TRIM, Act::HIGH, Act::MID, Act::LOW, Act::FADER, Act::COLOR, Act::CROSSFADER, Act::MASTER_LEVEL, Act::HP_MIX, Act::HP_LEVEL, Act::FX_LEVEL,
+        Act::BROWSE_TURN, Act::BROWSE_PRESS, Act::JOG_TURN, Act::JOG_TOUCH, Act::PLAY, Act::CUE, Act::SYNC, Act::LOOP_IN, Act::LOOP_OUT, Act::HEADPHONES, Act::HOT_CUE, Act::SHIFT};
+    std::vector<std::string> v;
+    for (auto& a : m_.at) {
+        // Deck 3 und 4 haben eigene Mixer-Kanäle, die Deck-Tasten sind dieselben wie bei 1 und 2
+        const bool mixer = a.act == Act::TRIM || a.act == Act::HIGH || a.act == Act::MID || a.act == Act::LOW || a.act == Act::FADER || a.act == Act::COLOR || a.act == Act::HEADPHONES;
+        if (!need.count(a.act) || a.part == 2 || (a.deck > 1 && !mixer)) continue;
+        const std::string s = Mapping::label(a);
+        if (!seen_.count(s) && std::find(v.begin(), v.end(), s) == v.end()) v.push_back(s);
+    }
+    std::sort(v.begin(), v.end());
+    std::string s;
+    for (auto& x : v) s += (s.empty() ? "" : " | ") + x;
+    return s;
+}
