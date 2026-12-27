@@ -26,6 +26,27 @@ B0 00+20    # knob, two messages, upper half: 40 41 42 43
 B0 22       # knob, values: 41 41 42 41
 ```
 
+## Recording a whole controller
+
+`Diagnose.cmd` goes through a list of buttons and knobs, one at a time, and records everything the controller sends. Close every other DJ program and the player first. With several controllers connected, add a part of the name: `Diagnose.cmd FLX10`.
+
+It goes on by itself after a button or a knob, and with Enter after everything else. Each step is saved at once, so you can stop at any time. It only listens. Only if you type `i`, it sends the standard MIDI question for the name of the device.
+
+The result is a new folder in `data\diagnose`:
+
+| File | Content |
+|---|---|
+| `result.txt` | What arrived in each step, including system messages and HID |
+| `controller-draft.txt` | A first controller file made from it. Check it before you use it |
+| `device.txt` | USB number, MIDI names, audio outputs and sample rates |
+| `raw.txt` | Every message with its time |
+
+The list is `diagnose\steps.txt`. It was written for the DDJ-FLX10, for other controllers skip with Enter what does not exist.
+
+## DDJ-FLX10
+
+`controllers/ddj-flx10.txt` is a first draft. The messages come from the public MIDI list of the manufacturer. **It has not been used with a device yet.** Name, audio outputs and the steps of the jog wheel are guessed and marked in the file.
+
 ## The file
 
 ```
