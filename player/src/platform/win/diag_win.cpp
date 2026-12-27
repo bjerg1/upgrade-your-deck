@@ -310,6 +310,7 @@ int diagnose_run(const std::string& part, const std::string& root, const std::st
     };
     printf("\n  Recording %s\n  Folder: %s\n\n", info.midi.c_str(), fs::absolute(upath(dir), ec).lexically_normal().u8string().c_str());
     printf("  Do what the line says. After a button or a knob it goes on by itself.\n");
+    printf("  Your controller does not have it? Press Enter. Never use another button instead.\n");
     printf("  Enter = next (also if nothing happens)   b = back, repeat the last step   g 40 = go to step 40\n");
     printf("  any other text = note for this step      i = ask the controller for its identity   q = finish\n");
     printf("  Everything is saved after every step.\n");

@@ -55,12 +55,16 @@ void Diagnose::midi(uint8_t st, uint8_t n, uint8_t v, double now)
     if (st >= 0xF0 || finished()) return;               // Takt und Lebenszeichen gehören zu keiner Taste
     int s = st;
     if ((st & 0xF0) == 0x80) { s = 0x90 | (st & 15); v = 0; }
-    Got& g = got_[at_];
+    // Bewegt sich der Regler aus dem Schritt davor noch, gehört das zu ihm und nicht zum neuen Schritt
+    int to = at_;
+    if (late_ >= 0) { const Pick p = pick(late_); if (s == p.st && (n == p.n || (p.low && n == p.n + p.low))) to = late_; }
+    Got& g = got_[to];
     auto it = std::find_if(g.msg.begin(), g.msg.end(), [&](const Msg& m) { return m.st == s && m.n == n; });
     if (it == g.msg.end()) { g.msg.push_back({s, n}); it = g.msg.end() - 1; }
     it->count++;
     if (it->v.size() < 20000) it->v.push_back(v);
     it->down = (s & 0xF0) == 0x90 && v;
+    if (to != at_) return;
     const auto key = std::make_pair(s, (int)n);
     if (steps_[at_].kind == DiagStep::REST) idle_.insert(key);
     else if (steps_[at_].action == "shift" && it->down) shift_.insert(key);
@@ -90,7 +94,9 @@ void Diagnose::note(const std::string& s) { std::lock_guard<std::mutex> l(m_); i
 void Diagnose::go(int i, double now)
 {
     std::lock_guard<std::mutex> l(m_);
+    const int from = at_;
     at_ = std::max(0, std::min(i, count()));
+    late_ = at_ == from + 1 && steps_[from].kind == DiagStep::KNOB ? from : -1;
     if (finished()) return;
     Got& g = got_[at_];
     if (steps_[at_].action == "shift") shift_.clear();
@@ -117,7 +123,7 @@ bool Diagnose::done(double now) const
     const Got& g = got_[at_];
     const double quiet = now - g.last;
     if (s.kind == DiagStep::REST) return quiet > 3;
-    bool any = false, down = false;
+    bool any = false, down = false, half = false;
     for (auto& m : g.msg) {
         if (idle(m) || (is_shift(m) && s.action != "shift")) { down |= m.down && !idle(m); continue; }
         if (s.kind == DiagStep::BUTTON) {
@@ -125,12 +131,15 @@ bool Diagnose::done(double now) const
             down |= m.down;
         } else if (s.kind == DiagStep::KNOB && (m.st & 0xF0) == 0xB0 && !is_low(g, m)) {
             const auto [lo, hi] = std::minmax_element(m.v.begin(), m.v.end());
-            any |= *lo <= 1 && *hi >= 0x7E;             // beide Anschläge gesehen
+            if (*lo > 1 || *hi < 0x7E) continue;        // erst beide Anschläge
+            any = true;
+            // Stand er schon an einem Anschlag, war das vielleicht erst der halbe Weg: dann länger warten
+            half |= (m.v.front() <= 8 && m.v.back() >= 0x7E) || (m.v.front() >= 0x77 && m.v.back() <= 1);
         }
     }
     if (!any) return false;                             // TURN und FREE gehen nur mit Enter weiter
     // Manche Tasten melden einen Zustand statt gedrückt und losgelassen: dann reicht längere Ruhe
-    return s.kind == DiagStep::KNOB ? quiet > 1.0 : quiet > (down ? 2.5 : 0.5);
+    return s.kind == DiagStep::KNOB ? quiet > (half ? 2.5 : 1.0) : quiet > (down ? 2.5 : 0.5);
 }
 
 Diagnose::Pick Diagnose::pick(int i) const

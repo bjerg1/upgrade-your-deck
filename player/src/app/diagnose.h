@@ -55,7 +55,7 @@ private:
     mutable std::mutex m_;
     std::vector<DiagStep> steps_;
     std::vector<Got> got_;
-    int at_ = 0;
+    int at_ = 0, late_ = -1;                            // late_: der Regler-Schritt davor, dessen Nachzügler noch zu ihm gehören
     std::set<std::pair<int, int>> idle_, shift_;
     std::map<int, Bytes> last_hid_;
 };

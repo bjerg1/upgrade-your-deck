@@ -879,11 +879,16 @@ static void test_diagnose()
     m(0x90, 0x0C, 127); m(0x90, 0x0C, 0); ok &= next(0.6);
     check(ok, "Tasten: weiter nach dem Loslassen, Hintergrundmeldungen stören nicht");
     m(0x90, 0x36, 127); for (int i = 0; i < 1000; i++) m(0xB0, 0x22, 0x43); ok = !d.done(t + 9); d.go(d.at() + 1, t);
+    m(0xB0, 0x00, 64); m(0xB0, 0x20, 0);                // steht in der Mitte: beide Anschläge sind der ganze Weg
     for (int i = 0; i < 16384; i += 100) { m(0xB0, 0x00, i >> 7); m(0xB0, 0x20, i & 127); if (i == 8000) ok &= !d.done(t + 5); }
     m(0xB0, 0x00, 127); m(0xB0, 0x20, 127); ok &= next(1.1);
     for (int i = 127; i >= 0; i--) m(0xB0, 0x13, i);
-    ok &= next(1.1);
+    ok &= !d.done(t + 1.1) && next(2.6);                // stand schon oben: das war erst der halbe Weg
     check(ok, "Regler: erst nach beiden Anschlägen weiter, Drehgeber nur mit Enter");
+    ok = d.draft({}).find("fader 1  reversed") != std::string::npos;
+    for (int i = 0; i < 128; i++) m(0xB0, 0x13, i);     // die zweite Hälfte kommt erst im nächsten Schritt
+    ok &= d.heard(d.at()).empty() && d.draft({}).find("fader 1  reversed") == std::string::npos;
+    check(ok, "Regler: Nachzügler zählen zum alten Schritt und berichtigen die Richtung");
     m(0x90, 0x3F, 127); m(0x90, 0x0C, 127); m(0x90, 0x0C, 0); ok = !d.done(t + 1); m(0x90, 0x3F, 0); ok &= next(0.6);
     m(0x90, 0x3F, 127); ok &= !d.done(t + 9); m(0x90, 0x5C, 127); m(0x90, 0x5C, 0); m(0x90, 0x3F, 0); ok &= next(0.6);
     m(0x94, 0x46, 127); ok &= !d.done(t + 1) && next(2.6);
@@ -901,7 +906,7 @@ static void test_diagnose()
     auto is = [&](bool sh, bool k, int ch, int n, Act a) { return p.find(sh, k, ch, n).act == a; };
     ok = e.empty() && is(false, false, 0, 0x3F, Act::SHIFT) && is(false, false, 0, 0x0B, Act::PLAY) && is(false, false, 0, 0x0C, Act::CUE) && is(true, false, 0, 0x0C, Act::TO_START) && is(false, false, 0, 0x5C, Act::MASTER) && is(false, false, 4, 0x46, Act::FX_ON);
     ok &= is(false, true, 0, 0x22, Act::JOG_TURN) && p.find(false, true, 0, 0x22).back == 0x3F && p.steps == 3000;
-    ok &= is(false, true, 0, 0, Act::TEMPO) && p.find(false, true, 0, 0x20).part == 2 && !p.find(false, true, 0, 0).reversed && p.find(false, true, 0, 0x13).reversed && p.find(false, true, 6, 0x40).reversed;
+    ok &= is(false, true, 0, 0, Act::TEMPO) && p.find(false, true, 0, 0x20).part == 2 && !p.find(false, true, 0, 0).reversed && p.find(false, true, 0, 0x13).act == Act::FADER && !p.find(false, true, 0, 0x13).reversed && p.find(false, true, 6, 0x40).reversed;
     if (!ok) printf("%s", f.c_str());
     check(ok, "Entwurf ist eine gültige Controller-Datei mit richtiger Belegung");
     ok = r.find("F0 01 F7") != std::string::npos && r.find("note: hello") != std::string::npos && r.find("HID 1 bytes 2") != std::string::npos && r.find("nothing") != std::string::npos;

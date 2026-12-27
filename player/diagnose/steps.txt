@@ -21,7 +21,7 @@ turn jog-turn 1 | Hand ON TOP of the jog wheel: exactly ONE full turn clockwise,
 turn jog-turn 1 | Only the OUTER EDGE of the jog wheel: exactly ONE full turn clockwise, slowly. Enter
 free | Hand on top of the jog wheel: a quarter turn counterclockwise. Enter
 free | Jog wheel: spin it fast and let it run out. Enter
-knob tempo 1 | TEMPO fader: all the way up (away from you), then all the way down
+knob tempo 1 | TEMPO fader: all the way up (away from you), then all the way down and leave it there
 
 [Right deck: basics]
 free | Make sure the right side is on deck 2 (DECK SELECT), then press Enter
@@ -32,10 +32,10 @@ turn jog-turn 2 | Hand ON TOP of the jog wheel: exactly ONE full turn clockwise,
 turn jog-turn 2 | Only the OUTER EDGE of the jog wheel: exactly ONE full turn clockwise, slowly. Enter
 free | Hand on top of the jog wheel: a quarter turn counterclockwise. Enter
 free | Jog wheel: spin it fast and let it run out. Enter
-knob tempo 2 | TEMPO fader: all the way up (away from you), then all the way down
+knob tempo 2 | TEMPO fader: all the way up (away from you), then all the way down and leave it there
 
 [Mixer channel 1]
-knob fader 1 | Channel fader 1: all the way down, then all the way up
+knob fader 1 | Channel fader 1: all the way DOWN, then all the way UP and leave it UP
 knob trim 1 | TRIM 1: all the way left, then all the way right
 knob high 1 | HI 1: left, then right
 knob mid 1 | MID 1: left, then right
@@ -44,7 +44,7 @@ knob color 1 | COLOR 1: left, then right
 button headphones 1 | Headphone CUE 1
 
 [Mixer channel 2]
-knob fader 2 | Channel fader 2: all the way down, then all the way up
+knob fader 2 | Channel fader 2: all the way DOWN, then all the way UP and leave it UP
 knob trim 2 | TRIM 2: all the way left, then all the way right
 knob high 2 | HI 2: left, then right
 knob mid 2 | MID 2: left, then right
@@ -53,7 +53,7 @@ knob color 2 | COLOR 2: left, then right
 button headphones 2 | Headphone CUE 2
 
 [Mixer channel 3]
-knob fader 3 | Channel fader 3: all the way down, then all the way up
+knob fader 3 | Channel fader 3: all the way DOWN, then all the way UP and leave it UP
 knob trim 3 | TRIM 3: all the way left, then all the way right
 knob high 3 | HI 3: left, then right
 knob mid 3 | MID 3: left, then right
@@ -62,7 +62,7 @@ knob color 3 | COLOR 3: left, then right
 button headphones 3 | Headphone CUE 3
 
 [Mixer channel 4]
-knob fader 4 | Channel fader 4: all the way down, then all the way up
+knob fader 4 | Channel fader 4: all the way DOWN, then all the way UP and leave it UP
 knob trim 4 | TRIM 4: all the way left, then all the way right
 knob high 4 | HI 4: left, then right
 knob mid 4 | MID 4: left, then right
@@ -212,7 +212,7 @@ button play 3 | Left side on deck 3: PLAY/PAUSE
 button cue 3 | CUE
 button jog-touch 3 | Touch the top of the jog wheel, let go
 turn jog-turn 3 | Hand on top of the jog wheel: a quarter turn clockwise. Enter
-knob tempo 3 | TEMPO fader: all the way up, then all the way down
+knob tempo 3 | TEMPO fader: all the way up, then all the way down and leave it there
 button sync 3 | BEAT SYNC
 button hot-cue 3 1 | HOT CUE mode, pad 1
 free | DECK SELECT, left side: back to deck 1. Enter
@@ -221,7 +221,7 @@ button play 4 | Right side on deck 4: PLAY/PAUSE
 button cue 4 | CUE
 button jog-touch 4 | Touch the top of the jog wheel, let go
 turn jog-turn 4 | Hand on top of the jog wheel: a quarter turn clockwise. Enter
-knob tempo 4 | TEMPO fader: all the way up, then all the way down
+knob tempo 4 | TEMPO fader: all the way up, then all the way down and leave it there
 button sync 4 | BEAT SYNC
 button hot-cue 4 1 | HOT CUE mode, pad 1
 free | DECK SELECT, right side: back to deck 2. Enter
