@@ -212,6 +212,15 @@ void Player::next_range(int d)
     }
     set_tempo(d, f);
 }
+void Player::reset_tempo(int d)
+{
+    std::lock_guard<std::mutex> l(mx);
+    SyncState& s = sync_[d];
+    if (master_ != d) sync_on_[d] = s.on = false;                         // sonst zöge SYNC das Tempo sofort zurück
+    s.pick = true;
+    s.last_f = 1 + (view_[d].fader - 0.5) * 2 * RANGE[view_[d].range] / 100;
+    deck[d]->tempo = 1;
+}
 void Player::hot(int d, int pad, bool down, bool shift)
 {
     if (pad < 0 || pad >= HOTS) return;

@@ -101,7 +101,7 @@ button quantize 1 | QUANTIZE
 button slip 1 | SLIP
 button slip-reverse 1 | SLIP REVERSE
 button key-sync 1 | KEY SYNC
-button | TEMPO RESET
+button tempo-reset 1 | TEMPO RESET
 button | CUE CALL, left
 button | CUE CALL, right
 button | MIXPOINT SELECT, left
@@ -159,7 +159,7 @@ button quantize 2 | QUANTIZE
 button slip 2 | SLIP
 button slip-reverse 2 | SLIP REVERSE
 button key-sync 2 | KEY SYNC
-button | TEMPO RESET
+button tempo-reset 2 | TEMPO RESET
 button | CUE CALL, left
 button | CUE CALL, right
 button | MIXPOINT SELECT, left

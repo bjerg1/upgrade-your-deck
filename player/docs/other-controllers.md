@@ -133,7 +133,7 @@ They send steps, and how a step looks differs between manufacturers. Turn slowly
 | `play`, `cue`, `to-start`, `sync`, `master`, `headphones` | deck |
 | `loop-in`, `loop-out`, `loop-half`, `loop-double`, `reloop` | deck |
 | `quantize`, `slip`, `vinyl`, `slip-reverse`, `reverse` | deck |
-| `master-tempo`, `tempo-range`, `key-sync`, `key-reset` | deck |
+| `master-tempo`, `tempo-range`, `tempo-reset`, `key-sync`, `key-reset` | deck |
 | `jog-touch` | deck. Sent while the jog wheel is touched |
 | `show-deck` | deck. Selects this deck, for example 3 instead of 1 |
 | `switch-deck` | `left` or `right`. Changes between 1 and 3, or 2 and 4 |

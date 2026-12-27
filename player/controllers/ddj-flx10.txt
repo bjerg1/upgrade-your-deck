@@ -70,6 +70,7 @@ B0-B3        21        jog-turn          1-4  back-3F     # outer edge
 90-93        15        slip-reverse      1-4
 90-93        38        reverse           1-4              # SHIFT + SLIP REVERSE
 90-93        1A        master-tempo      1-4              # KEY SYNC held
+90-93        41        tempo-reset       1-4
 90-93        60        tempo-range       1-4              # SHIFT + TEMPO RESET
 90-93        65        key-sync          1-4
 90-93        64        key-reset         1-4              # SHIFT + KEY SYNC

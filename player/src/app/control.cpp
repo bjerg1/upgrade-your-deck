@@ -96,6 +96,7 @@ void Control::midi(uint8_t st, uint8_t n, uint8_t v)
     case Act::KEY_SYNC: p_.key_sync(d); break;
     case Act::KEY_RESET: p_.key_reset(d); break;
     case Act::TEMPO_RANGE: p_.next_range(d); break;
+    case Act::TEMPO_RESET: p_.reset_tempo(d); break;
     case Act::XF_SIDE: m.xf[d] = val; break;
     case Act::HOT_CUE: p_.hot(d, val - 1, on, false); break;
     case Act::HOT_CUE_DELETE: p_.hot(d, val - 1, on, true); break;

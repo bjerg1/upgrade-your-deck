@@ -40,6 +40,7 @@ public:
     void load(int d, uint32_t id);
     void set_tempo(int d, float fader);
     void next_range(int d);
+    void reset_tempo(int d);                    // auf 0 %; der Fader greift erst wieder, wenn er dort vorbeikommt
     void hot(int d, int pad, bool down, bool shift);
     void op(int d, Deck::Op o, double val = 0) { deck[d]->send(o, val); }
     void sync(int d);
