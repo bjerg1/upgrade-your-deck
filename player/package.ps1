@@ -7,7 +7,7 @@ if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }; if (Test-Path $zip) { 
 New-Item -ItemType Directory -Force "$tmp\web", "$tmp\app", "$tmp\docs", "$tmp\controllers", "$tmp\diagnose", "$tmp\licenses" | Out-Null
 Copy-Item $Exe "$tmp\player.exe"
 Copy-Item "$dir\Start.cmd", "$dir\Stop.cmd", "$dir\Setup.cmd", "$dir\Diagnose.cmd", "$dir\start.ps1", "$dir\setup.ps1", "$dir\stop.ps1", "$dir\windows.ps1", "$dir\keep-screens.ps1", "$dir\README.md", "$dir\LICENSE", "$dir\VERSION" $tmp
-Copy-Item "$dir\app\checks.cs" "$tmp\app"
+Copy-Item "$dir\app\checks.cs", "$dir\app\screens.cs" "$tmp\app"
 foreach ($f in 'index.html', 'kern.js', 'live.js', 'ui.css') { Copy-Item "$dir\web\$f" "$tmp\web" }
 Copy-Item "$dir\docs\*.md" "$tmp\docs"
 foreach ($f in 'ddj-1000.txt', 'ddj-flx10.txt', '_template.txt') { Copy-Item "$dir\controllers\$f" "$tmp\controllers" }

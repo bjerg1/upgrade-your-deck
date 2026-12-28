@@ -1,7 +1,8 @@
-// The start window of the installed version: shows what is missing, starts and quits the player and shows the version.
-// It does not play anything itself. Starting, screens and quitting are done by start.ps1 and stop.ps1, so the ZIP and the installed version behave the same.
+// The start window of the installed version. It shows what is missing, lets people choose their screens, starts and quits the player.
+// The picture is a page of its own (app\ui), drawn by WebView2, the browser part that comes with Windows. guide.cs decides what is shown, this file finds the facts and does what is clicked.
+// It does not play anything itself. Starting and quitting are done by start.ps1 and stop.ps1, so the ZIP and the installed version behave the same.
 // C# 5 only, compiled by installer\build-installer.ps1 with the compiler that comes with Windows.
-using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.IO; using System.Net; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions; using System.Threading; using System.Windows.Forms;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Text; using System.IO; using System.Net; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Web.Script.Serialization; using System.Windows.Forms; using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
 static class Program {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
@@ -17,115 +18,174 @@ static class Program {
     }
   }
 }
+// a big letter on a real screen, so everybody sees at once which one is which
+class Sign : Form {
+  public string Id = "", Word = ""; public Action Clicked;
+  public Sign() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true; BackColor = Color.FromArgb(11, 11, 11); ForeColor = Color.FromArgb(236, 236, 236); DoubleBuffered = true; AutoScaleMode = AutoScaleMode.None; Text = "Screen"; Cursor = Cursors.Hand; }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x80; return p; } }      // not in Alt+Tab
+  protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (Clicked != null) Clicked(); }
+  protected override void OnPaint(PaintEventArgs e) {
+    float px = Word.Length < 2 ? Math.Min(ClientSize.Height * .72f, ClientSize.Width * .5f) : Math.Min(ClientSize.Height * .3f, ClientSize.Width * 1.3f / Word.Length); e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+    using (var f = new Font("Segoe UI Semibold", Math.Max(12, px), FontStyle.Regular, GraphicsUnit.Pixel)) using (var b = new SolidBrush(ForeColor)) using (var s = new StringFormat(StringFormatFlags.NoWrap)) { s.Alignment = s.LineAlignment = StringAlignment.Center; e.Graphics.DrawString(Word, f, b, ClientRectangle, s); } }
+}
+class Place { public string Id; public int[] At; public bool Mine; }      // one connected screen. Mine: the one this window is on, where people work
 class Window : Form {
   [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
-  static readonly Color BG = Color.FromArgb(11, 13, 18), CARD = Color.FromArgb(30, 34, 44), HOT = Color.FromArgb(48, 54, 68), TEXT = Color.FromArgb(244, 246, 251), DIM = Color.FromArgb(160, 168, 184), OK = Color.FromArgb(61, 220, 151), NOTE = Color.FromArgb(255, 177, 61), STOP = Color.FromArgb(255, 107, 107);
-  const string REPO = "https://github.com/fourfourdev/upgrade-your-deck";
-  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, version;
-  readonly float k; readonly Label head, sub, foot; readonly Panel list; readonly Button go, screens, quit;
-  volatile bool closing, busy; string shown = ""; string notice; int still; long blocks = -1; bool playing;
-  class Status { public bool On, Ddj; public long Blocks; public int Playing; public string Error = "", Version = ""; }
+  const string REPO = "https://github.com/fourfourdev/upgrade-your-deck", HOST = "start.example";      // .example never exists on the internet: the page can only come from the folder
+  static readonly Color GREY = Color.FromArgb(220, 220, 220);
+  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, file, memo; readonly WebView2 view = new WebView2(); readonly Guide guide = new Guide(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly AutoResetEvent look = new AutoResetEvent(false); readonly List<Sign> signs = new List<Sign>(); readonly Stopwatch clock = Stopwatch.StartNew(); readonly string[] pair = { "", "" };      // the chosen left and right screen
+  volatile bool closing; bool page; Facts facts; string driver = "", shown = "", now = ""; long blocks = -1; List<Place> all = new List<Place>();
   public Window() {
-    data = File.Exists(Path.Combine(dir, "installed.txt")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Upgrade Your Deck") : Path.Combine(dir, "data");
+    data = File.Exists(Path.Combine(dir, "installed.txt")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Upgrade Your Deck") : Path.Combine(dir, "data"); file = Path.Combine(data, "screens.json"); memo = Path.Combine(data, "start-window.txt");
     int port; if (!int.TryParse(Environment.GetEnvironmentVariable("UYD_PORT"), out port)) port = 8790; url = "http://127.0.0.1:" + port;
-    try { version = File.ReadAllText(Path.Combine(dir, "VERSION")).Trim(); } catch (IOException) { version = "unknown"; }
-    using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
-    Text = Program.TITLE; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); BackColor = BG; ForeColor = TEXT; AutoScaleMode = AutoScaleMode.None; Font = F(15, false);
-    FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen; ClientSize = S(680, 600); DoubleBuffered = true;
-    Add(Program.TITLE, 28, true, TEXT, 32, 22, 616, 42);
-    head = Add("Checking …", 19, true, DIM, 32, 70, 616, 30); sub = Add("", 14.5f, false, DIM, 32, 100, 616, 24);
-    list = new Panel(); list.Bounds = R(32, 136, 616, 348); list.BackColor = BG; Controls.Add(list);
-    go = Push("Start", 468, 502, 180, true); screens = Push("Change screens", 32, 502, 190, false); quit = Push("Quit", 234, 502, 120, false);
-    go.Click += delegate { Begin("start.ps1", "Starting …", false); }; screens.Click += delegate { Begin("start.ps1", "Choose your screens in the window that opens.", true); }; quit.Click += delegate { Stop(); };
-    foot = Add("Version " + version.Replace('-', ' '), 13, false, DIM, 32, 562, 200, 22);
-    Link("Display settings", 296, 112, delegate { Open("ms-settings:display"); }); Link("Report a problem", 412, 122, delegate { Open(REPO + "/issues/new?template=bug.yml"); }); Link("Log folder", 546, 102, delegate { Directory.CreateDirectory(data); Open(data); });
-    go.Enabled = screens.Enabled = quit.Enabled = false; AcceptButton = go;
-    HandleCreated += delegate { int on = 1; DwmSetWindowAttribute(Handle, 20, ref on, 4); };
-    Shown += delegate { var t = new Thread(Watch); t.IsBackground = true; t.Start(); };
-    FormClosing += delegate { closing = true; };
+    guide.Version = Read(Path.Combine(dir, "VERSION")).Trim(); string old = Read(memo); guide.First = old == ""; guide.LidOk = old.Contains("lid"); guide.FullOk = old.Contains("full"); guide.LaptopOnly = old.Contains("laptop");
+    float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; Rectangle w = Screen.PrimaryScreen.WorkingArea;
+    Text = Program.TITLE; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); BackColor = GREY; AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
+    MinimumSize = new Size((int)Math.Min(900 * k, w.Width), (int)Math.Min(600 * k, w.Height)); Size = new Size((int)Math.Min(1280 * k, w.Width * .94), (int)Math.Min(800 * k, w.Height * .94));
+    view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = GREY; Controls.Add(view);
+    HandleCreated += delegate { int c = 0xDCDCDC; DwmSetWindowAttribute(Handle, 35, ref c, 4); };      // the title bar in the same grey, Windows 11
+    Shown += delegate { Open(); }; FormClosing += delegate { closing = true; look.Set(); Signs(""); };
   }
-  Font F(float px, bool bold) { return new Font("Segoe UI", px * k, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
-  Size S(int w, int h) { return new Size((int)(w * k), (int)(h * k)); }
-  Rectangle R(int x, int y, int w, int h) { return new Rectangle((int)(x * k), (int)(y * k), (int)(w * k), (int)(h * k)); }
-  Label Make(string t, float px, bool bold, Color c, Rectangle r) { var l = new Label(); l.Text = t; l.Font = F(px, bold); l.ForeColor = c; l.Bounds = r; l.UseMnemonic = false; l.AutoEllipsis = true; l.TextAlign = ContentAlignment.MiddleLeft; return l; }
-  Label Add(string t, float px, bool bold, Color c, int x, int y, int w, int h) { Label l = Make(t, px, bold, c, R(x, y, w, h)); Controls.Add(l); return l; }
-  Button Style(Button b, bool main) {
-    b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0; b.UseVisualStyleBackColor = false; b.Cursor = Cursors.Hand;
-    EventHandler paint = delegate { b.BackColor = b.Enabled && main ? TEXT : CARD; b.ForeColor = main ? BG : TEXT; b.FlatAppearance.MouseOverBackColor = main ? Color.White : HOT; }; b.EnabledChanged += paint; paint(null, null); return b; }
-  Button Push(string t, int x, int y, int w, bool main) { var b = new Button(); b.Text = t; b.Font = F(16, main); b.Bounds = R(x, y, w, 46); Controls.Add(b); return Style(b, main); }
-  void Link(string t, int x, int w, EventHandler h) { var l = new LinkLabel(); l.Text = t; l.Font = F(13, false); l.Bounds = R(x, 562, w, 22); l.TextAlign = ContentAlignment.MiddleRight; l.LinkColor = l.ActiveLinkColor = DIM; l.LinkBehavior = LinkBehavior.HoverUnderline; l.LinkClicked += delegate { h(null, null); }; Controls.Add(l); }
-  static void Open(string what) { try { Process.Start(what); } catch (Exception e) { MessageBox.Show(what + "\n\n" + e.Message, Program.TITLE); } }
+  static string Read(string f) { try { return File.ReadAllText(f); } catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; } }
+  void Remember() { try { Directory.CreateDirectory(data); File.WriteAllText(memo, "seen" + (guide.LidOk ? " lid" : "") + (guide.FullOk ? " full" : "") + (guide.LaptopOnly ? " laptop" : "")); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+  protected override void WndProc(ref Message m) {
+    if (m.Msg == 0x219 || m.Msg == 0x7E) look.Set();      // something was plugged in or out: look at once
+    if (m.Msg == 0x2E0) { var r = (int[])Array.CreateInstance(typeof(int), 4); Marshal.Copy(m.LParam, r, 0, 4); MinimumSize = Size.Empty; SetBounds(r[0], r[1], r[2] - r[0], r[3] - r[1]); }      // moved to a screen with another scale
+    base.WndProc(ref m);
+  }
 
-  // looks every two seconds, so plugging in the controller or closing rekordbox shows at once
+  // ---- the page ----
+  async void Open() {
+    try {
+      var o = new CoreWebView2EnvironmentOptions("--host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking --disable-component-update"); o.IsCustomCrashReportingEnabled = true;      // WebView2 likes to call Microsoft by itself. The page comes from the folder, so it gets no network at all
+      CoreWebView2Environment e = await CoreWebView2Environment.CreateAsync(null, Path.Combine(data, "window"), o); await view.EnsureCoreWebView2Async(e);
+    } catch (Exception x) {
+      if (closing) return;
+      if (MessageBox.Show(this, "This window needs WebView2, a part of Windows that is missing here. Open the Microsoft page to get it?\n\nWithout it you can start the player with Start.cmd in\n" + dir + "\n\n" + x.Message, Program.TITLE, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) Go("https://developer.microsoft.com/microsoft-edge/webview2/");
+      Close(); return;
+    }
+    if (closing) return; CoreWebView2 c = view.CoreWebView2; CoreWebView2Settings s = c.Settings; s.AreDefaultContextMenusEnabled = s.AreDevToolsEnabled = s.IsStatusBarEnabled = s.IsZoomControlEnabled = s.AreBrowserAcceleratorKeysEnabled = s.IsGeneralAutofillEnabled = s.IsPasswordAutosaveEnabled = s.IsPinchZoomEnabled = s.IsSwipeNavigationEnabled = false;
+    c.SetVirtualHostNameToFolderMapping(HOST, Path.Combine(dir, "app", "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
+    c.NavigationStarting += delegate(object o, CoreWebView2NavigationStartingEventArgs a) { if (!a.Uri.StartsWith("https://" + HOST + "/")) a.Cancel = true; }; c.NewWindowRequested += delegate(object o, CoreWebView2NewWindowRequestedEventArgs a) { a.Handled = true; };
+    c.ProcessFailed += delegate(object o, CoreWebView2ProcessFailedEventArgs a) { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) { page = false; c.Reload(); } };
+    c.WebMessageReceived += delegate(object o, CoreWebView2WebMessageReceivedEventArgs a) { if (!a.Source.StartsWith("https://" + HOST + "/")) return; var m = json.DeserializeObject(a.WebMessageAsJson) as Dictionary<string, object>; object side; if (m != null && m.ContainsKey("do")) Do(m["do"] as string, m.TryGetValue("side", out side) ? side as string : ""); };
+    c.Navigate("https://" + HOST + "/index.html"); var t = new Thread(Watch); t.IsBackground = true; t.Start();
+  }
+
+  // ---- what is there? every two seconds, and at once when something is plugged in ----
   void Watch() {
     while (!closing) {
-      if (!busy) { try {
-          Status s = Ask(); List<Check> c = s.On ? null : Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true);
-          if (!closing && !busy) BeginInvoke((MethodInvoker)delegate { if (!busy) Show(s, c); });
-        } catch (InvalidOperationException) { return; } catch (Exception e) { string m = e.Message; try { BeginInvoke((MethodInvoker)delegate { Say("The check did not work.", STOP, m); }); } catch (InvalidOperationException) { return; } } }
-      for (int i = 0; i < 20 && !closing; i++) Thread.Sleep(100);
+      try { Facts f = Look(); BeginInvoke((MethodInvoker)delegate { facts = f; Step(); }); } catch (InvalidOperationException) { return; } catch (Exception) { }
+      look.WaitOne(2000);
     }
   }
-  Status Ask() {
-    var s = new Status(); try {
+  Facts Look() {
+    var f = new Facts(); try {
       var q = (HttpWebRequest)WebRequest.Create(url + "/status"); q.Timeout = 1500; q.Proxy = null; q.KeepAlive = false; string t; using (var a = q.GetResponse()) using (var r = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) t = r.ReadToEnd();
-      if (!t.Contains("\"blocks\":")) return s; s.On = true; s.Ddj = t.Contains("\"ddj\":true"); long.TryParse(Field(t, "blocks"), out s.Blocks); int.TryParse(Field(t, "playing"), out s.Playing); s.Error = Field(t, "error"); s.Version = Field(t, "version");
-    } catch (WebException) { } catch (IOException) { } return s; }
-  static string Field(string t, string key) { Match m = Regex.Match(t, "\"" + key + "\":(?:\"((?:[^\"\\\\]|\\\\.)*)\"|([0-9.]+))"); return !m.Success ? "" : m.Groups[1].Success ? Regex.Unescape(m.Groups[1].Value) : m.Groups[2].Value; }
-  void Say(string h, Color c, string s) { head.Text = h; head.ForeColor = c; sub.Text = s; }
-
-  void Show(Status s, List<Check> c) {
-    playing = s.Playing > 0;
-    if (s.On) {
-      c = new List<Check>(); bool old = s.Version != version, sound = s.Ddj && s.Blocks > 0 && (blocks < 0 || s.Blocks != blocks); still = sound ? 0 : still + 1; blocks = s.Blocks;
-      if (old) c.Add(new Check("old", "note", "Another version of the player is running" + (s.Version != "" ? " (" + s.Version + ")." : "."), "Click Quit, then Start to use version " + version + ".", null, null));
-      else if (sound) c.Add(new Check("sound", "ok", "Controller and sound are working", null, null, null));
-      else if (still > 3 || s.Error != "") c.Add(new Check("sound", "stop", s.Error != "" ? s.Error + "." : "No sound yet.", "The player keeps trying. Is the controller connected and switched on, and every other DJ program closed?", null, null));
-      c.Add(new Check("hint", "ok", "You can close this window, the music keeps playing", "Open it again with the icon on your desktop to quit or to change the screens.", null, null));
-      c.Add(new Check("hint", "ok", "Picture upside down?", "Turn the screen in the Windows display settings. The player remembers it, also for a closed laptop.", "ms-settings:display", "Turn screen"));
-      if (Checks.LidSleeps()) c.Add(new Check("lid", "note", "Closing the laptop would stop the music.", "Set \"When I close the lid\" to \"Do nothing\", or leave the laptop open.", "lid", "Open setting"));
-      Say("The player is running", old ? NOTE : sound || still <= 3 && s.Error == "" ? OK : NOTE, "Your decks are on the screens you chose."); notice = null;
-    } else {
-      blocks = -1; still = 0; int stop = 0; foreach (Check x in c) if (x.State == "stop") stop++;
-      if (stop > 0) Say(stop == 1 ? "One thing is missing" : stop + " things are missing", STOP, "This window notices by itself when it is fixed."); else Say("Ready to start", OK, File.Exists(Path.Combine(data, "screens.json")) ? "" : "On the first start you choose which screen shows what.");
-      if (notice != null) { sub.Text = notice; }
-      go.Enabled = stop == 0;
-    }
-    if (s.On) go.Enabled = false; quit.Enabled = s.On; screens.Enabled = s.On ? s.Version == version : go.Enabled && File.Exists(Path.Combine(data, "screens.json"));
-    Rows(c);
+      var s = json.DeserializeObject(t) as Dictionary<string, object>; if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
+        if (s.TryGetValue("playing", out v)) f.Playing = Convert.ToInt32(v); if (s.TryGetValue("version", out v)) f.Version = v as string ?? ""; if (s.TryGetValue("error", out v)) f.Error = v as string ?? ""; }
+    } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } if (!f.On) blocks = -1;
+    foreach (Check c in Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true)) { bool stop = c.State == "stop"; switch (c.Id) {
+        case "app": f.Exe &= !stop; break; case "rekordbox": f.Rekordbox = stop; break; case "controller": if (stop) f.Other = c.Name; else f.Controller = c.Name; break;
+        case "driver": f.Driver = !stop; if (c.Link != null) driver = c.Link; break; case "chrome": f.Chrome = !stop; break; case "stick": f.Stick = c.State == "ok" ? "ok" : Checks.AnyStick() ? "empty" : ""; break; case "lid": f.Lid = true; break; } }
+    f.Mirror = Screens.Mirrored();
+    // for tests without any hardware, for example UYD_FACTS=Controller=DDJ-1000;Driver=True;Stick=ok
+    foreach (string p in (Environment.GetEnvironmentVariable("UYD_FACTS") ?? "").Split(';')) { int i = p.IndexOf('='); var x = i < 0 ? null : typeof(Facts).GetField(p.Substring(0, i)); if (x != null) x.SetValue(f, Convert.ChangeType(p.Substring(i + 1), x.FieldType)); }
+    return f;
   }
-  void Rows(List<Check> c) {
-    var by = new List<Check>(); foreach (string state in new[] { "stop", "note", "ok" }) foreach (Check x in c) if (x.State == state) by.Add(x); c = by;      // what needs attention comes first
-    var t = new StringBuilder(); foreach (Check x in c) t.Append(x.State).Append(x.Text).Append(x.Fix).Append('|'); if (t.ToString() == shown) return; shown = t.ToString();      // nothing new: no flicker
-    list.SuspendLayout(); foreach (Control x in new System.Collections.ArrayList(list.Controls)) x.Dispose(); list.Controls.Clear();
-    int y = 0; foreach (Check x in c) {
-      if (x.Id == "app" && x.State == "ok" || x.Id == "cues" && x.State == "ok") continue;
-      Color col = x.State == "ok" ? OK : x.State == "note" ? NOTE : STOP; int w = x.Link != null ? 420 : 580, hi = x.Fix == null ? 30 : 66;
-      Label s = Make(x.State == "ok" ? "\u2713" : x.State == "note" ? "!" : "\u2715", 17, true, col, R(0, y, 28, 28)); s.TextAlign = ContentAlignment.MiddleCenter; s.AccessibleName = x.State == "ok" ? "OK" : x.State == "note" ? "Note" : "Missing"; list.Controls.Add(s);
-      list.Controls.Add(Make(x.Text, 15.5f, x.State != "ok", TEXT, R(36, y, w, 28)));
-      if (x.Fix != null) { Label f = Make(x.Fix, 13.5f, false, DIM, R(36, y + 26, w, 38)); f.TextAlign = ContentAlignment.TopLeft; list.Controls.Add(f); }
-      if (x.Link != null) { var b = new Button(); string link = x.Link; b.Text = x.Button; b.Font = F(14, false); b.Bounds = R(476, y + 6, 140, 38); b.Click += delegate { if (link == "lid") Lid(); else Open(link); }; list.Controls.Add(Style(b, false)); }
-      y += hi;
-    }
-    list.AutoScroll = y > 348; list.ResumeLayout();
+  // the screens as they are now, and what was chosen for them
+  void LookAtScreens(Facts f) {
+    List<int[]> at = Screens.All(); List<string> ids = Screens.Ids(); if (at.Count != ids.Count) return; var l = new List<Place>(); Point m = Screens.Middle(Handle);
+    for (int i = 0; i < at.Count; i++) l.Add(new Place { Id = ids[i], At = at[i], Mine = m.X >= at[i][0] && m.X < at[i][0] + at[i][2] && m.Y >= at[i][1] && m.Y < at[i][1] + at[i][3] });
+    if (!l.Exists(delegate(Place x) { return x.Mine; })) foreach (Place x in l) x.Mine = x.At[0] == 0 && x.At[1] == 0;      // minimized
+    all = l; f.Extra = Extra().Count; f.Saved = f.Lost = "";
+    int n = 0; bool gone = false, window = false, both = false;
+    foreach (var s in Saved()) { object v; int r = Convert.ToInt32(s["role"]); string id = s.TryGetValue("id", out v) ? v as string ?? "" : ""; n++; both |= r == 3; window |= s.TryGetValue("main", out v) && true.Equals(v); if (!all.Exists(delegate(Place x) { return x.Id == id; })) { gone = true; f.Lost = r == 2 ? "right" : "left"; } }
+    if (n > 0 && !gone) f.Saved = window && n == 1 ? "laptop" : both ? "one" : "two";
   }
-  static void Lid() { try { Process.Start(Path.Combine(Environment.SystemDirectory, "control.exe"), "/name Microsoft.PowerOptions /page pageGlobalSettings"); } catch (Exception e) { MessageBox.Show(e.Message, Program.TITLE); } }
+  List<Place> Extra() { return all.FindAll(delegate(Place x) { return !x.Mine; }); }
+  static bool Has(List<Place> l, string id) { return l.Exists(delegate(Place x) { return x.Id == id; }); }
+  List<Dictionary<string, object>> Saved() {      // the same file as in setup.ps1. Files written by Windows PowerShell have a plain object when there is only one screen
+    var o = new List<Dictionary<string, object>>(); try { var j = json.DeserializeObject(Read(file)) as Dictionary<string, object>; object v; if (j == null || !j.TryGetValue("screens", out v)) return o;
+      foreach (object x in v as object[] ?? new[] { v }) { var d = x as Dictionary<string, object>; if (d != null && d.ContainsKey("role")) o.Add(d); } } catch (ArgumentException) { } catch (InvalidOperationException) { } return o; }
 
-  void Begin(string script, string text, bool setup) { Run(script, (setup ? " -Setup" : ""), text, delegate(int code) {
-      notice = code == 3 ? "Cancelled, nothing was changed." : code == 1 ? "The last start did not work. \"Log folder\" below opens the details (player.log)." : null; }); }
-  void Stop() {
-    if (playing && MessageBox.Show(this, "A track is still playing. Quit anyway?", Program.TITLE, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-    Run("stop.ps1", "", "Quitting …", delegate(int code) { notice = code == 0 ? null : "The player did not stop. Please end player.exe in the Task Manager."; }); }
-  void Run(string script, string more, string text, Action<int> done) {
-    busy = true; go.Enabled = screens.Enabled = quit.Enabled = false; Say(text, TEXT, "");
-    var t = new Thread(delegate() {
+  // ---- show it ----
+  void Step() {
+    if (!page || facts == null || closing) return; LookAtScreens(facts); now = guide.Next(facts, clock.Elapsed.TotalSeconds); if (guide.First && now != "hello") { guide.First = false; Remember(); }
+    Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved } });
+    if (t != shown) { shown = t; view.CoreWebView2.PostWebMessageAsJson(t); }
+  }
+  // letters on the real screens while they are being chosen
+  void Signs(string at) {
+    var want = new Dictionary<string, string>(); List<Place> extra = Extra();
+    if (at == "assign") { if (!Has(extra, pair[0]) || !Has(extra, pair[1]) || pair[0] == pair[1]) Guess(extra); want[pair[0]] = "L"; want[pair[1]] = "R"; }
+    else if (at == "oneScreen") want[extra[0].Id] = "L + R"; else if (at == "pickLeft") foreach (Place x in extra) want[x.Id] = "Left?"; else if (at == "pickRight") foreach (Place x in extra) want[x.Id] = x.Id == pair[0] ? "L" : "Right?";
+    foreach (Sign s in signs.ToArray()) if (!want.ContainsKey(s.Id)) { signs.Remove(s); s.Dispose(); }
+    foreach (var w in want) {
+      string id = w.Key; Sign s = signs.Find(delegate(Sign x) { return x.Id == id; }); Place p = all.Find(delegate(Place x) { return x.Id == id; });
+      if (s == null) { s = new Sign { Id = id }; s.Clicked = delegate { Clicked(id); }; signs.Add(s); s.Show(); }
+      if (s.Word != w.Value) { s.Word = w.Value; s.Invalidate(); } if (!Screens.At(s.Handle, p.At)) Screens.Place(s.Handle, p.At, true);
+    }
+  }
+  // a first guess, the same as in setup.ps1: what was chosen before, or the two smallest screens from left to right
+  void Guess(List<Place> extra) {
+    foreach (var s in Saved()) { object v; int r = Convert.ToInt32(s["role"]); if ((r == 1 || r == 2) && s.TryGetValue("id", out v)) pair[r - 1] = v as string ?? ""; }
+    if (pair[0] != pair[1] && Has(extra, pair[0]) && Has(extra, pair[1])) return;
+    extra.Sort(delegate(Place a, Place b) { int d = (a.At[2] * a.At[3]).CompareTo(b.At[2] * b.At[3]); return d != 0 ? d : a.At[0].CompareTo(b.At[0]); });
+    int l = extra[0].At[0] != extra[1].At[0] ? extra[0].At[0] < extra[1].At[0] ? 0 : 1 : extra[0].At[1] <= extra[1].At[1] ? 0 : 1; pair[0] = extra[l].Id; pair[1] = extra[1 - l].Id;
+  }
+  void Clicked(string id) { if (!guide.Pick) return; if (guide.PickSide == "left") { pair[0] = id; pair[1] = ""; guide.PickSide = "right"; } else if (id != pair[0]) { pair[1] = id; guide.Pick = false; } Step(); Activate(); }
+  void Save(params string[] byRole) {      // the place in the list is the role: 1 left, 2 right, 3 both sides
+    var list = new List<object>(); for (int r = 1; r < byRole.Length; r++) { Place s = all.Find(delegate(Place x) { return x.Id == byRole[r]; }); if (s != null) list.Add(new Dictionary<string, object> { { "role", r }, { "at", string.Join(",", s.At) }, { "id", s.Id }, { "main", s.Mine }, { "turn", Screens.Turn(s.Id) } }); }
+    List<string> ids = Screens.Ids(); ids.Sort(StringComparer.InvariantCultureIgnoreCase);
+    try { Directory.CreateDirectory(data); File.WriteAllText(file, json.Serialize(new Dictionary<string, object> { { "screens", list }, { "with", string.Join("|", ids) } }), Encoding.ASCII); } catch (Exception e) { MessageBox.Show(this, e.Message, Program.TITLE); }
+    guide.Change = guide.Pick = false; Remember(); if (facts.On) Start();
+  }
+
+  // ---- do it ----
+  void Do(string what, string side) {
+    if (what == "ready") { page = true; shown = ""; Step(); return; } if (!page || facts == null || guide.Busy != "") return;
+    List<Place> extra = Extra(); switch (what) {
+      case "start": if (now != "ready" && now != "full" && now != "failed") break; guide.Failed = false; if (!guide.FullOk && now != "full" && facts.Saved != "laptop") { guide.Full = true; break; } if (guide.Full) { guide.FullOk = true; guide.Full = false; Remember(); } Start(); break;
+      case "again": Stop(true); break;
+      case "keep": guide.KeepGoing(); break;
+      case "quit": if (facts.Playing > 0) guide.AskStop = true; else Stop(false); break;
+      case "stop": guide.AskStop = false; Stop(false); break;
+      case "back": guide.AskStop = false; break;
+      case "screens": guide.Change = true; pair[0] = pair[1] = ""; break;
+      case "ok": if (now == "assign") Save(null, pair[0], pair[1]); break;
+      case "swap": { string x = pair[0]; pair[0] = pair[1]; pair[1] = x; break; }
+      case "turn": if (now == "assign") { string id = pair[side == "right" ? 1 : 0]; int t = Screens.Turn(id); if (t >= 0) Screens.SetTurn(id, (t + 2) % 4); } break;
+      case "pick": guide.Pick = true; guide.PickSide = "left"; break;
+      case "unpick": guide.Pick = false; pair[0] = pair[1] = ""; break;
+      case "one": if (now == "oneScreen") { guide.LaptopOnly = false; Save(null, null, null, extra[0].Id); } break;
+      case "laptop": foreach (Place x in all) if (x.Mine) { guide.LaptopOnly = true; Save(null, null, null, x.Id); break; } break;
+      case "extend": Go(Path.Combine(Environment.SystemDirectory, "DisplaySwitch.exe"), "/extend"); break;
+      case "later": if (now == "lid") { guide.LidOk = true; Remember(); } else guide.NoStick = true; break;
+      case "lid": Go(Path.Combine(Environment.SystemDirectory, "control.exe"), "/name Microsoft.PowerOptions /page pageGlobalSettings"); break;
+      case "driver": if (driver.StartsWith("https://")) Go(driver); break;
+      case "chrome": Go("https://www.google.com/chrome/"); break;
+      case "tell": Go(REPO + "/issues/new?template=bug.yml"); break;
+      case "download": Go(REPO + "/releases/latest"); break;
+      case "log": Directory.CreateDirectory(data); Go(data); break;
+      case "help": Go(REPO + "#readme"); break;
+    }
+    Step(); look.Set();
+  }
+  void Go(string what, string more = "") { try { Process.Start(what, more); } catch (Exception e) { MessageBox.Show(this, what + "\n\n" + e.Message, Program.TITLE); } }
+  void Start() { Run("start.ps1", "starting", delegate(int code) { guide.Failed = code == 1; }); }
+  void Stop(bool again) { Run("stop.ps1", again ? "starting" : "stopping", delegate(int code) { if (code != 0) MessageBox.Show(this, "The player did not stop. Please end player.exe in the Task Manager.", Program.TITLE); else if (again) Start(); }); }
+  void Run(string script, string text, Action<int> done) {
+    guide.Busy = text; Step(); var t = new Thread(delegate() {
       int code = 1; try {
-        var i = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, script) + "\" -FromApp" + more);
-        i.UseShellExecute = false; i.CreateNoWindow = true; i.WorkingDirectory = dir;
+        var i = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, script) + "\" -FromApp"); i.UseShellExecute = false; i.CreateNoWindow = true; i.WorkingDirectory = dir;
         using (Process p = Process.Start(i)) { AllowSetForegroundWindow(p.Id); p.WaitForExit(); code = p.ExitCode; }
       } catch (Exception) { }
-      try { BeginInvoke((MethodInvoker)delegate { done(code); shown = ""; busy = false; }); } catch (InvalidOperationException) { }
+      Facts f = null; try { f = Look(); } catch (Exception) { }      // look first, so the window does not jump back to the old state for a moment
+      try { BeginInvoke((MethodInvoker)delegate { if (f != null) facts = f; guide.Busy = ""; done(code); Step(); look.Set(); }); } catch (InvalidOperationException) { }
     }); t.IsBackground = true; t.Start();
   }
 }

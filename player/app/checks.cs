@@ -2,7 +2,7 @@
 // C# 5 only: Windows compiles this file itself, nothing has to be installed.
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Management; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions; using Microsoft.Win32;
 public class Check {
-  public string Id, State, Text, Fix, Link, Button;      // State: ok, note (works anyway) or stop
+  public string Id, State, Text, Fix, Link, Button, Name = "";      // Name: the controller this is about, State: ok, note (works anyway) or stop
   public Check(string id, string state, string text, string fix, string link, string button) { Id = id; State = state; Text = text; Fix = fix; Link = link; Button = button; }
 }
 public static class Checks {
@@ -44,6 +44,8 @@ public static class Checks {
     if (!string.IsNullOrEmpty(only)) return File.Exists(only.TrimEnd('\\') + @"\PIONEER\rekordbox\export.pdb") ? only.TrimEnd('\\') : null;
     foreach (DriveInfo d in DriveInfo.GetDrives()) try { if (d.DriveType != DriveType.CDRom && !d.Name.StartsWith("C") && d.IsReady && File.Exists(d.Name + @"PIONEER\rekordbox\export.pdb")) return d.Name.TrimEnd('\\'); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     return null; }
+  // a stick is there, whatever is on it
+  public static bool AnyStick() { foreach (DriveInfo d in DriveInfo.GetDrives()) try { if (d.DriveType == DriveType.Removable && d.IsReady) return true; } catch (IOException) { } catch (UnauthorizedAccessException) { } return false; }
   [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
   [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, IntPtr scheme, ref Guid sub, ref Guid set, out uint v);
   [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, IntPtr scheme, ref Guid sub, ref Guid set, out uint v);
@@ -69,19 +71,19 @@ public static class Checks {
       if (Runs("rekordbox")) o.Add(new Check("rekordbox", "stop", "rekordbox is open.", "Close it. Only one program can use the controller at a time.", null, null));
       else o.Add(new Check("rekordbox", "ok", "rekordbox is closed", null, null, null));
       List<Controller> known = Known(dir); Controller dev = null;
-      if (known.Count == 0) o.Add(new Check("controller", "stop", "No controller file found.", "Install it again, or unpack the whole ZIP first. The files are in the folder controllers.", null, null));
+      if (known.Count == 0) o.Add(new Check("app", "stop", "No controller file found.", "Install it again, or unpack the whole ZIP first. The files are in the folder controllers.", null, null));
       else {
         foreach (Controller c in known) if (Has(Devices(c.Midi), c.Midi)) { dev = c; break; }
-        if (dev != null) o.Add(new Check("controller", "ok", dev.Name + " is connected", null, null, null));
+        if (dev != null) o.Add(new Check("controller", "ok", dev.Name + " is connected", null, null, null) { Name = dev.Name });
         else {
           string other = null; foreach (string n in Devices("DDJ-")) { Match m = Regex.Match(n, "DDJ-[A-Za-z0-9]+"); if (m.Success) { other = m.Value; break; } }
-          if (other != null) o.Add(new Check("controller", "stop", "The " + other + " is not supported yet.", "This version works with the " + Names(known) + ".", null, null));
+          if (other != null) o.Add(new Check("controller", "stop", "The " + other + " is not supported yet.", "This version works with the " + Names(known) + ".", null, null) { Name = other });
           else o.Add(new Check("controller", "stop", "No controller found.", "Connect your " + Names(known) + " by USB, switch it on and wait a few seconds.", null, null));
         }
         // nothing connected yet: one installed driver is enough for now
         Controller have = null; foreach (Controller c in known) if (Driver(c.Audio) && (dev == null || dev == c)) { have = c; break; }
         if (have != null) o.Add(new Check("driver", "ok", have.Name + " audio driver (ASIO)", null, null, null));
-        else if (dev != null) o.Add(new Check("driver", "stop", "The audio driver (ASIO) of the " + dev.Name + " is missing.", "Install the Windows driver from the manufacturer's page, then restart Windows.", dev.Page, "Get driver"));
+        else if (dev != null) o.Add(new Check("driver", "stop", "The audio driver (ASIO) of the " + dev.Name + " is missing.", "Install the Windows driver from the manufacturer's page, then restart Windows.", dev.Page, "Get driver") { Name = dev.Name });
         else o.Add(new Check("driver", "stop", "No audio driver (ASIO) of a " + Names(known) + " found.", "Connect the controller first, then this shows where to get its driver.", null, null));
       }
     }

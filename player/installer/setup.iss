@@ -42,6 +42,7 @@ RestartApplications=no
 ; files of older versions must not stay behind. controllers is left alone, people put their own files there
 Type: filesandordirs; Name: "{app}\web"
 Type: filesandordirs; Name: "{app}\docs"
+Type: filesandordirs; Name: "{app}\app"
 
 [Files]
 Source: "quit.ps1"; Flags: dontcopy
@@ -56,7 +57,8 @@ Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Exe}"; Comment: "Start the de
 Filename: "{app}\{#Exe}"; Description: "Open {#Name}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; browser profiles of the deck windows, nothing personal is kept there
+; browser profiles of the start window and the deck windows, nothing personal is kept there
+Type: filesandordirs; Name: "{localappdata}\{#Name}\window"
 Type: filesandordirs; Name: "{localappdata}\{#Name}\chrome"
 Type: dirifempty; Name: "{localappdata}\{#Name}"
 

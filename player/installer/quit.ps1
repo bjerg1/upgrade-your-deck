@@ -13,6 +13,8 @@ foreach ($p in $player) {
 }
 foreach ($p in $window) { $x = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($x) { $x.CloseMainWindow() | Out-Null } }
 foreach ($p in $player + $window) { $x = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($x -and -not $x.WaitForExit(6000)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; $x.WaitForExit(3000) | Out-Null } }
+# the browser part of the start window needs a moment longer and keeps its folder locked until then
+if ($window) { for ($t = 0; $t -lt 20 -and (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('Upgrade Your Deck.exe') }); $t++) { Start-Sleep -Milliseconds 300 } }
 # the helper that keeps the deck windows in place ends by itself when the player is gone; do not leave it behind in a folder that is being removed
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$App\keep-screens.ps1") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 exit 0

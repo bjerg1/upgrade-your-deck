@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'; $Out = [IO.Path]::GetFullPath($Out); $env:UYD_P
 $version = (Get-Content -LiteralPath "$PSScriptRoot\..\VERSION" -TotalCount 1).Trim()
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6A0F2F0B-6E57-4B7B-9A53-3C1C6D3B8E21}_is1'
 $data = "$env:LOCALAPPDATA\Upgrade Your Deck"; $icons = "$([Environment]::GetFolderPath('Desktop'))\Upgrade Your Deck.lnk", "$([Environment]::GetFolderPath('Programs'))\Upgrade Your Deck.lnk"
-$tmp = Join-Path ([IO.Path]::GetTempPath()) "uyd-test-$PID"; $script:bad = 0
+$page = $null; $tmp = Join-Path ([IO.Path]::GetTempPath()) "uyd-test-$PID"; $script:bad = 0
 function Is([string]$what, $ok) { if ($ok) { Write-Host "  [ OK ] $what" -ForegroundColor Green } else { $script:bad++; Write-Host "  [FAIL] $what" -ForegroundColor Red } }
 function Get-Own { @(Get-Process -Name 'player', 'Upgrade Your Deck' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Dir\", 'OrdinalIgnoreCase') }) }
 function Install([string]$file, [string]$name) { (Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$Dir`"", "/LOG=`"$tmp\$name.log`"" -Wait -PassThru).ExitCode }
@@ -36,6 +36,8 @@ Invoke-Item -LiteralPath $icons[0]
 for ($t = 0; $t -lt 30 -and -not (Get-Own | Where-Object { $_.MainWindowHandle -ne 0 }); $t++) { Start-Sleep -Milliseconds 500 }
 $w = Get-Own | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 Is "the icon opens the window `"$($w.MainWindowTitle)`"" $w
+for ($t = 0; $t -lt 30 -and -not $page; $t++) { Start-Sleep -Milliseconds 500; $page = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$data\window") -and $_.CommandLine.Contains('--type=renderer') } | Select-Object -First 1 }
+Is 'the page of the window is running' $page
 $text = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Dir\start.ps1" -Check -NoWindows | Out-String; $code = $LASTEXITCODE
 Write-Host ($text.Trim() -replace '(?m)^', '      ') -ForegroundColor DarkGray
 Is 'the check names what is missing, or says it is ready' (($code -eq 1 -and $text -match '\[STOP\]') -or ($code -eq 0 -and $text -match 'Ready to start'))
@@ -64,6 +66,7 @@ Is 'program folder is gone' (-not (Test-Path -LiteralPath $Dir))
 Is 'icons are gone' (-not @($icons | Where-Object { Test-Path -LiteralPath $_ }))
 Is 'entry in Windows is gone' (-not (Test-Path $key))
 Is 'nothing of it is running any more' (-not (Get-Own))
+Is 'the browser profile of the window is gone' (-not (Test-Path -LiteralPath "$data\window"))
 Is 'personal settings were kept, as promised for a silent uninstall' (Test-Path -LiteralPath "$data\test-setting.txt")
 Is 'players from other folders were left alone' (-not @($others | Where-Object { -not (Get-Process -Id $_ -ErrorAction SilentlyContinue) }))
 
