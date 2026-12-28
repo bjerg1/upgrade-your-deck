@@ -12,6 +12,7 @@ struct DdjHooks {
 };
 struct DdjPort { std::string name, midi; int vid = 0, pid = 0; };       // midi = Teil des MIDI-Namens, vid 0 = ohne HID
 bool ddj_present(const std::string& midi);      // fragt nur Windows, öffnet nichts
+bool ddj_lost();                                // das offene Gerät antwortet, als wäre es abgezogen
 bool ddj_open(const DdjPort& p, DdjHooks h, std::string& err);
 int midi_listen(const std::string& part, std::function<void(uint8_t, uint8_t, uint8_t)> midi, std::function<void(int)> sysex);      // nur mithören, sendet nichts; liefert, wie viele Eingänge offen sind
 void midi_listen_end();

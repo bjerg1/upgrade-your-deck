@@ -95,7 +95,7 @@ const parts = {
   cover: `<div class="cover"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></div>`, name: `<div class="name"><b></b><i></i></div>`,
   time: `<div class="cell"><span class="lab tl"></span><div class="time num"></div></div>`, tempo: `<div class="cell"><span class="lab">Tempo<em> %</em></span><div class="tb"><div class="mid num tempo"></div><span class="range"></span>${FLAGS}</div></div>`,
   loop: `<div class="loopbox">${LOOP}</div>`, bpm: `<div class="cell bpm num"><span class="lab"><span class="tag">Master</span>BPM</span><span class="bv"></span></div>` };
-let EL = [];
+let EL = [], AL = 0;      // AL: Höhe des Streifens mit Störungen; so viel gibt die Waveform ab, verdeckt wird nichts
 function build() {
   const s = $('#screen'), np = nophase(), two = view === 'dual', show = SRC.decks(); s.className = [two ? 'duo dual' : view, np ? 'nophase' : '', lib ? 'libopen' : ''].join(' ');
   const head = 'open" role="button" tabindex="0" aria-label="Open library"', wav = '<div class="wave"><canvas></canvas><div class="msg"></div></div>', ov = '<div class="over"><canvas></canvas></div>', no = i => `<div class="no num">${FLOW}<span>${i + 1}</span></div>`, cl = i => view === 'solo' || acts.includes(i) ? ' act' : '';
@@ -167,7 +167,7 @@ function texts(r) {
 function fit() {
   const [w, h] = view === 'solo' || view === 'dual' ? [1024, 600] : [1280, 720], st = $('#stage'), live = document.body.classList.contains('live'), nav = $('nav');
   if (!live) st.style.maxWidth = Math.max(560, Math.min(1280, (innerHeight - (nav ? nav.offsetHeight : 0) - 110) * w / h)) + 'px';
-  const k = live ? Math.min(innerWidth / w, innerHeight / h) : st.clientWidth / w; if (live) st.style.width = w * k + 'px'; st.style.height = h * k + 'px'; $('#screen').style.transform = `scale(${k})`; $('#screen').dataset.k = k;
+  const k = live ? Math.min(innerWidth / w, innerHeight / h) : st.clientWidth / w; if (live) st.style.width = w * k + 'px'; st.style.height = h * k + 'px'; const s = $('#screen'), al = $('#alert'); s.style.setProperty('--al', AL + 'px'); s.style.transform = `scale(${k})`; s.style.top = AL * k + 'px'; s.dataset.k = k; if (al) { al.style.transform = `scale(${k})`; al.style.width = w + 'px'; }
 }
 
 // ---------- Zeichnen ----------
@@ -281,7 +281,7 @@ const IMG = new Map(); function image(slot, url, cls) { const id = slot + url; l
 let libTop = 0;
 function drawLib() {
   const el = $('.lib'); if (!el) return;
-  const m = SRC.library(), L = m.items, s = m.sel, N = Math.floor({ solo: 476, dual: 476, duo: 388, quad: 668 }[view] / 59), tr = m.kind === 'tracks', R = D[other()], rn = 'Deck ' + (R.i + 1), total = m.count || L.length, x = s >= 0 ? L[s] : null;
+  const m = SRC.library(), L = m.items, s = m.sel, N = Math.floor(({ solo: 476, dual: 476, duo: 388, quad: 668 }[view] - AL) / 59), tr = m.kind === 'tracks', R = D[other()], rn = 'Deck ' + (R.i + 1), total = m.count || L.length, x = s >= 0 ? L[s] : null;
   const abs = m.first + Math.max(0, s); libTop = clamp(0, Math.max(0, total - N), abs < libTop + 1 ? abs - 1 : abs > libTop + N - 2 ? abs - N + 2 : libTop); const a = clamp(0, Math.max(0, L.length - N), libTop - m.first);
   const vis = L.slice(a, a + N), on = t => t.id ? D.filter(d => d.v.id === t.id).map(d => `<span class="dk">${d.i + 1}</span>`).join('') : '';
   const rows = vis.map((x, j) => { const i = a + j, c = i === s ? ' sel' : '';

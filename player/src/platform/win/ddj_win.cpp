@@ -18,8 +18,8 @@ DdjHooks H;
 HMIDIIN hin;
 HMIDIOUT hout;
 HANDLE hid_r = INVALID_HANDLE_VALUE, hid_w = INVALID_HANDLE_VALUE;
-std::atomic<bool> quit{false};
-std::mutex out_m;
+std::atomic<bool> quit{false}, lost{false};
+std::mutex out_m, hid_m;             // hid_m: nicht schließen, während ein Bericht unterwegs ist
 constexpr int NSX = 8;
 MIDIHDR sx[NSX];
 char sxb[NSX][512];
@@ -47,6 +47,14 @@ void work()
         }
         v.clear();
     }
+}
+// Fehler, die Windows nur meldet, wenn das Gerät nicht mehr da ist
+void hid_error(DWORD e) { if (e == ERROR_DEVICE_NOT_CONNECTED || e == ERROR_NO_SUCH_DEVICE || e == ERROR_BAD_COMMAND || e == ERROR_FILE_NOT_FOUND || e == ERROR_INVALID_HANDLE || e == ERROR_DEV_NOT_EXIST || e == ERROR_DEVICE_REMOVED) lost = true; }
+void midi_error(MMRESULT r)             // unter out_m
+{
+    static int bad = 0;
+    bad = r == MMSYSERR_ERROR || r == MMSYSERR_NODRIVER || r == MMSYSERR_INVALHANDLE || r == MMSYSERR_BADDEVICEID ? bad + 1 : 0;
+    if (bad >= 5) { lost = true; bad = 0; }
 }
 HANDLE hid_open(const DdjPort& p)
 {
@@ -78,11 +86,12 @@ void read_hid()
     while (!quit) {
         DWORD n = 0;
         ResetEvent(o.hEvent);
-        if (!ReadFile(hid_r, b, sizeof b, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) { Sleep(200); continue; }
+        if (!ReadFile(hid_r, b, sizeof b, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) { hid_error(GetLastError()); Sleep(200); continue; }
         while (WaitForSingleObject(o.hEvent, 200) == WAIT_TIMEOUT && !quit) {}
         if (quit) { CancelIo(hid_r); break; }
         double t = now_s();
-        if (GetOverlappedResult(hid_r, &o, &n, FALSE) && n == 65) H.hid(b + 1, 64, t);
+        if (!GetOverlappedResult(hid_r, &o, &n, FALSE)) { hid_error(GetLastError()); Sleep(5); }
+        else if (n == 65) H.hid(b + 1, 64, t);
     }
     CloseHandle(o.hEvent);
 }
@@ -101,16 +110,19 @@ static int find_in(const std::string& part)
     return -1;
 }
 bool ddj_present(const std::string& midi) { return find_in(midi) >= 0; }
+bool ddj_lost() { return lost; }
 bool ddj_open(const DdjPort& p, DdjHooks h, std::string& err)
 {
     H = std::move(h);
-    quit = false;
+    quit = lost = false;
+    { std::lock_guard<std::mutex> l(qm); qu.clear(); }          // Reste der vorigen Verbindung zeigen auf alte Puffer
     int in = find_in(p.midi), out = -1;
     for (UINT i = 0; i < midiOutGetNumDevs(); i++) { MIDIOUTCAPSA c; if (!midiOutGetDevCapsA(i, &c, sizeof c) && strstr(c.szPname, p.midi.c_str())) { out = (int)i; break; } }
     if (in < 0 || out < 0) { err = p.name + " not found"; return false; }
     if (midiOutOpen(&hout, (UINT)out, 0, 0, CALLBACK_NULL) || midiInOpen(&hin, (UINT)in, (DWORD_PTR)in_cb, 0, CALLBACK_FUNCTION)) { err = p.name + " is in use (is rekordbox still open?)"; ddj_close(); return false; }
     if (p.vid && ((hid_r = hid_open(p)) == INVALID_HANDLE_VALUE || (hid_w = hid_open(p)) == INVALID_HANDLE_VALUE)) { err = "Jog displays not reachable"; ddj_close(); return false; }
     for (int i = 0; i < NSX; i++) {
+        sx[i] = {};
         sx[i].lpData = sxb[i];
         sx[i].dwBufferLength = sizeof sxb[i];
         midiInPrepareHeader(hin, &sx[i], sizeof sx[i]);
@@ -122,23 +134,25 @@ bool ddj_open(const DdjPort& p, DdjHooks h, std::string& err)
     return true;
 }
 
-void ddj_midi(uint8_t s, uint8_t a, uint8_t b) { std::lock_guard<std::mutex> l(out_m); if (hout) midiOutShortMsg(hout, s | a << 8 | b << 16); }
+void ddj_midi(uint8_t s, uint8_t a, uint8_t b) { std::lock_guard<std::mutex> l(out_m); if (hout) midi_error(midiOutShortMsg(hout, s | a << 8 | b << 16)); }
 void ddj_sysex(const uint8_t* m, int n)
 {
     std::lock_guard<std::mutex> l(out_m);
     if (!hout) return;
-    std::vector<char> b(m, m + n);
-    MIDIHDR h{};
-    h.lpData = b.data();
-    h.dwBufferLength = (DWORD)n;
-    midiOutPrepareHeader(hout, &h, sizeof h);
-    midiOutLongMsg(hout, &h, sizeof h);
-    for (int i = 0; i < 200 && !(h.dwFlags & MHDR_DONE); i++) Sleep(1);
-    midiOutUnprepareHeader(hout, &h, sizeof h);
+    struct Msg { MIDIHDR h{}; std::vector<char> b; };
+    auto* x = new Msg;
+    x->b.assign(m, m + n);
+    x->h.lpData = x->b.data();
+    x->h.dwBufferLength = (DWORD)n;
+    MMRESULT r = midiOutPrepareHeader(hout, &x->h, sizeof x->h);
+    if (!r && !(r = midiOutLongMsg(hout, &x->h, sizeof x->h))) for (int i = 0; i < 200 && !(x->h.dwFlags & MHDR_DONE); i++) Sleep(1);
+    midi_error(r);
+    if (midiOutUnprepareHeader(hout, &x->h, sizeof x->h) != MIDIERR_STILLPLAYING) delete x;      // hängt das Gerät, gehört der Speicher noch dem Treiber
 }
 bool ddj_report(const Bytes& r)
 {
     static OVERLAPPED o{};
+    std::lock_guard<std::mutex> l(hid_m);
     if (hid_w == INVALID_HANDLE_VALUE) return false;
     if (!o.hEvent) o.hEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     uint8_t b[129] = {0};                       // davor die Berichtsnummer 0
@@ -146,9 +160,11 @@ bool ddj_report(const Bytes& r)
     memcpy(b + 1, r.data(), r.size());
     ResetEvent(o.hEvent);
     DWORD n = 0;
-    if (!WriteFile(hid_w, b, (DWORD)r.size() + 1, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) return false;
+    if (!WriteFile(hid_w, b, (DWORD)r.size() + 1, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) { hid_error(GetLastError()); return false; }
     if (WaitForSingleObject(o.hEvent, 200) != WAIT_OBJECT_0) { CancelIo(hid_w); GetOverlappedResult(hid_w, &o, &n, TRUE); return false; }
-    return GetOverlappedResult(hid_w, &o, &n, FALSE) != 0;
+    if (GetOverlappedResult(hid_w, &o, &n, FALSE)) return true;
+    hid_error(GetLastError());
+    return false;
 }
 void ddj_close()
 {
@@ -158,6 +174,7 @@ void ddj_close()
     if (reader.joinable()) reader.join();
     if (hin) { midiInStop(hin); midiInReset(hin); for (auto& h : sx) midiInUnprepareHeader(hin, &h, sizeof h); midiInClose(hin); hin = nullptr; }
     { std::lock_guard<std::mutex> l(out_m); if (hout) { midiOutClose(hout); hout = nullptr; } }
+    std::lock_guard<std::mutex> l(hid_m);
     for (HANDLE* h : {&hid_r, &hid_w}) if (*h != INVALID_HANDLE_VALUE) { CloseHandle(*h); *h = INVALID_HANDLE_VALUE; }
 }
 

@@ -400,6 +400,8 @@ std::string Player::state_json(double now)
     std::lock_guard<std::mutex> l(mx);
     std::string d = "[", u = "[", ld = "[";
     bool ok = !lib.tracks().empty();
+    std::string al;
+    for (auto& [k, x] : alerts_) if (!x.empty()) al += (al.empty() ? "" : ",") + ("{\"what\":" + jstr(k) + ",\"text\":" + jstr(x) + "}");
     for (int i = 0; i < DECKS; i++) {
         Deck& k = *deck[i];
         DeckView& v = view_[i];
@@ -413,7 +415,7 @@ std::string Player::state_json(double now)
         Loading& x = loading_[i];
         ld += x.on ? "{\"title\":" + jstr(x.title) + ",\"err\":" + (x.err.empty() ? "null" : jstr(x.err)) + ",\"t\":" + num(x.t, 3) + "}" : "null";
     }
-    return "{\"connected\":" + std::string(ok ? "true" : "false") + ",\"error\":" + jstr(note) + ",\"ddj\":" + (ddj_ok ? "true" : "false") + ",\"master\":" + std::to_string(master_) +
+    return "{\"connected\":" + std::string(ok ? "true" : "false") + ",\"error\":" + jstr(note) + ",\"alerts\":[" + al + "],\"ddj\":" + (ddj_ok ? "true" : "false") + ",\"master\":" + std::to_string(master_) +
            ",\"decks\":" + d + "],\"decks_usb\":" + u + "],\"loading\":" + ld + "],\"layer\":[" + std::to_string(layer_[0] + 1) + "," + std::to_string(layer_[1] + 1) + "],\"zoom\":" + std::to_string(zoom_) +
            ",\"browse\":{\"open\":" + (browse_.open(now) ? "true" : "false") + ",\"deck\":0,\"seq\":" + std::to_string(browse_.seq()) + "},\"ui\":" + settings.json() + ",\"t\":" + num(now, 4) + ",\"run\":" + std::to_string(run_id_) + "}";
 }

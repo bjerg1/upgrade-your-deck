@@ -1,6 +1,7 @@
 // Automatische Prüfungen ohne DDJ. Aufruf: pruefen kern | jog MITSCHNITTE STICK | stick ORDNER [TEIL VON | TITEL]
 // MITSCHNITTE = Ordner mit *.bin aus tests/mitschnitt.py. Mitschnitte und Musik gehören nicht ins Repo.
 #include "app/hotcues.h"
+#include "app/link.h"
 #include "library/hotcue_file.h"
 #include "../src/ddj/leds.h"
 #include <map>
@@ -986,16 +987,77 @@ static void test_diagnose()
     check(ok, "Bericht enthält Systemnachricht, Notiz, HID und stumme Schritte");
 }
 
+// Verbindung zum Controller, mit einem erfundenen Gerät und einer erfundenen Uhr
+static void test_link()
+{
+    printf("Controller und Ton im laufenden Betrieb\n");
+    struct Dev { bool plugged = false, stuck = false, lost = false, ask = false, busy = false, late = false; int open = 0, sound = 0, opened = 0, sounds = 0; long blocks = 0; } d;
+    std::vector<std::string> log;
+    LinkIo io;
+    io.lost = [&] { return d.lost; };
+    io.present = [&] { return d.plugged; };
+    io.connect = [&](std::string& e) { if (!d.plugged) { e = "DDJ-1000 not found"; return false; } d.lost = false; d.open++; d.opened++; return true; };
+    io.disconnect = [&] { d.open--; };
+    io.sound_on = [&](std::string& e) { if (d.busy || d.late) { e = d.busy ? "in use" : "does not start"; return false; } d.sound++; d.sounds++; d.stuck = false; return true; };
+    io.sound_off = [&] { d.sound--; };
+    io.blocks = [&] { return d.blocks; };
+    io.reset = [&] { const bool a = d.ask; d.ask = false; return a; };
+    io.say = [&](const std::string& s) { log.push_back(s); };
+    Link k(io);
+    double t = 100;
+    auto run = [&](double sec) { for (double e = t + sec; t < e; t += 0.02) { if (d.sound > 0 && d.plugged && !d.stuck) d.blocks++; k.tick(t); } };
+    auto has = [&](const char* s) { return k.message(t).find(s) != std::string::npos; };
+    run(3);
+    check(!k.linked() && has("DDJ-1000 not found"), "ohne Controller: sagt, was fehlt");
+    d.plugged = true; run(2);
+    check(k.ok() && k.message(t).empty(), "eingesteckt: verbunden, Ton, keine Meldung");
+    run(60);
+    check(d.opened == 1 && d.sounds == 1, "eine Minute Betrieb: nichts wird neu geöffnet");
+    d.plugged = false; run(3.5);
+    check(!k.linked() && !k.sound() && has("Check the USB cable"), "abgezogen: Meldung nach spätestens 3,5 s");
+    const size_t lines = log.size();
+    run(600);
+    check(log.size() - lines < 3 && d.open == 0 && d.sound == 0, "zehn Minuten ab: das Protokoll läuft nicht voll");
+    d.plugged = true; run(2);
+    check(k.ok() && k.message(t).empty() && d.opened == 2 && d.sounds == 2, "wieder eingesteckt: ohne Neustart zurück");
+    d.lost = true; d.plugged = false; run(0.1);
+    check(has("Check the USB cable"), "meldet sich das Gerät selbst ab: Meldung sofort");
+    d.plugged = true; d.late = true; run(4);
+    check(k.linked() && has("The sound is starting"), "Treiber braucht nach dem Einstecken länger: Tasten schon da");
+    d.late = false; run(4);
+    check(k.ok() && k.message(t).empty(), "dann kommt auch der Ton");
+    int n = d.opened;
+    d.stuck = true; run(2.2);
+    check(has("Sound stopped"), "Treiber bleibt stehen: Meldung");
+    run(2);
+    check(k.ok() && d.opened == n + 1 && d.open == 1 && d.sound == 1, "Treiber und Tasten kommen von allein wieder");
+    run(5); n = d.opened;
+    int m = d.sounds;
+    d.ask = true; run(2);
+    check(k.ok() && d.sounds == m + 1 && d.opened == n, "Treiber bittet um Neustart (Puffer umgestellt): nur der Ton wird neu geöffnet");
+    d.ask = true; run(1);
+    check(d.sounds == m + 1, "Bitte gleich nach dem Öffnen: keine Schleife");
+    run(3); d.plugged = false; run(0.3); d.plugged = true; run(5);
+    check(k.ok() && k.message(t).empty(), "ganz kurz ab und wieder an");
+    d.busy = true; d.stuck = true; run(20);
+    check(k.linked() && !k.sound() && k.message(t) == "in use", "Ton von anderem Programm belegt: Grund steht da");
+    d.busy = false; run(4);
+    check(k.ok() && k.message(t).empty(), "frei: geht weiter");
+    k.close();
+    check(d.open == 0 && d.sound == 0, "Beenden schließt alles genau einmal");
+}
+
 int main(int c, char** v)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::string m = c > 1 ? v[1] : "kern";
-    // die Teile von "kern" gehen auch einzeln und dann nebeneinander: deck, zeit, tempo, klang
+    // die Teile von "kern" gehen auch einzeln und dann nebeneinander: deck, zeit, tempo, klang, verbindung
     if (m == "kern" || m == "deck") test_core();
     if (m == "kern" || m == "zeit") test_cpu();
     if (m == "kern" || m == "tempo") test_stretch();
     if (m == "kern" || m == "klang") test_fx();
-    if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang") ;
+    if (m == "kern" || m == "verbindung") test_link();
+    if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang" || m == "verbindung") ;
     else if (m == "diagnose") test_diagnose();
     else if (m == "jog" && c > 3) test_jog(v[2], v[3]);
     else if (m == "belegung" && c > 2) test_mapping(v[2]);

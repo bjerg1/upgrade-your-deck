@@ -72,12 +72,20 @@ function take(st) {
     if (p.track && p.track === d.track && d.hot && (k.v !== p.hv || p.hk !== d.hot.join('|'))) { p.hk = d.hot.join('|'); k.v = p.hv = ownCues(k.v, d.hot); }
     if (!(d.track > 0)) { p.loading = 0; if (p.track) { p.track = 0; k.v = NT; } }
   }
+  strip(st.alerts || []);
   const z = st.zoom || 0; if (zoomSeen !== undefined && z !== zoomSeen) zoomStep(zoomSeen - z); zoomSeen = z;      // SHIFT+BROWSE am DDJ: rechts = hinein
   if (st.master >= 0 && st.master < 4) MASTER = st.master;
   const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = DECK === 'both' && GETEILT[v] || v; setOpen = !!open; si = r || 0; paint(); }
   const ly = (st.layer || [1, 2]).map(x => x - 1), b = st.browse || {}; act = ly[SIDE]; acts = view === 'solo' || view === 'dual' ? [act] : ly; if (lib && !b.open) ziel = null; lib = !!b.open;
   const sh = [view, act, acts, MASTER, lib, setOpen, SRC.decks()].join('|'); if (neu || sh !== shape) { shape = sh; advance(performance.now()); build(); }
   if (lib && b.seq !== libSeq && !libBusy) { libBusy = true; fetch('/browse').then(r => r.json()).then(x => { libData = x; libSeq = b.seq; if (lib) drawLib(); }).catch(() => {}).finally(() => { libBusy = false; }); }
+}
+// Streifen über die ganze Breite: was abgezogen ist oder nicht geht. Er bleibt, bis es behoben ist, auch wenn ein Track geladen ist
+let alertSeen = '';
+function strip(list) {
+  const key = JSON.stringify(list); if (key === alertSeen) return; alertSeen = key;
+  const el = $('#alert'); el.hidden = !list.length; el.className = list.some(a => a.what !== 'stick') ? 'bad' : ''; el.innerHTML = list.map(a => `<span>${esc(a.text)}</span>`).join('');
+  AL = list.length ? 46 : 0; fit(); if (lib) drawLib();
 }
 function message(k, p) {
   const d = p.d, ld = p.ld; if (!online) return { text: 'Player is not running', grey: true }; if (!ST.connected) return { text: ST.error || 'Starting …', grey: true };
@@ -116,6 +124,6 @@ $('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.
 addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') zoomStep(-1); else if (e.key === 'ArrowDown') zoomStep(1); });
 function tick(now) { advance(now); render(); requestAnimationFrame(tick); }
 paint(); D.forEach(k => { k.msg = { text: 'Starting …', grey: true }; }); build();
-const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; };
+const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; strip([{ what: 'player', text: 'The player is not running. Start it again.' }]); };
 requestAnimationFrame(tick);
 fetch('/status').then(r => r.json()).then(s => { VERSION = s.version || ''; }).catch(() => {});

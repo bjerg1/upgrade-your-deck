@@ -66,6 +66,7 @@ public:
     std::string mini_json(uint32_t id);
     std::string browse_json();
     Bytes cover(uint32_t id);
+    void alert(const std::string& what, const std::string& text) { std::lock_guard<std::mutex> l(mx); alerts_[what] = text; }      // Streifen über alle Screens, leer = weg
     DeckView view(int d) { std::lock_guard<std::mutex> l(mx); return view_[d]; }
     int master() const { return master_; }
 
@@ -92,6 +93,7 @@ private:
     bool write_cue();                           // Ladefaden: einen wartenden Hot Cue auf den Stick, false = später wieder
     void tell(const std::string& s) { if (log && s != told_) log(s); told_ = s; }
     Browse browse_;
+    std::map<std::string, std::string> alerts_;
     DeckView view_[DECKS];
     Loading loading_[DECKS];
     SyncState sync_[DECKS];
