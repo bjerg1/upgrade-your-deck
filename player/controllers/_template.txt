@@ -7,6 +7,7 @@
 # name      = My controller
 # midi      = ...               # part of the MIDI name, shown by player.exe --midi-monitor
 # audio     = ...               # part of the name of the ASIO driver, shown there too
+# driver-page = https://...     # optional: where the manufacturer offers the ASIO driver
 # outputs   = 1 2 3 4           # master left, right, headphones left, right
 # jog-steps = ...               # steps the jog wheel sends in one full turn
 

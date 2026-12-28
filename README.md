@@ -38,12 +38,14 @@ New here? **Start with the player.** It is easier to set up.
 
 You need Windows 10 or 11, a **DDJ-1000 with its driver**, a screen for the decks, Google Chrome and a USB stick **exported from rekordbox**.
 
-1. Download the ZIP file from [**Releases**](../../releases) and unpack it.
+1. Download **`UpgradeYourDeck-Setup.exe`** from [**Releases**](../../releases) and run it. Windows may show a warning, [this is why](docs/WINDOWS-WARNING.md).
 2. Close rekordbox. Only one program can use the controller at a time.
 3. Connect the DDJ-1000, your screens and the USB stick.
-4. Double-click **`Start.cmd`**. On the first start you choose which screen shows what. To quit, use **`Stop.cmd`**.
+4. Open **Upgrade Your Deck** on your desktop and click **Start**. On the first start you choose which screen shows what.
 
 Two small monitors with 1024 × 600 fit best. One extra monitor or just your main screen works too.
+
+If you do not want to install anything, take the ZIP file instead and start it with `Start.cmd`.
 
 Your stick is only read. Hot cues you set are kept on your computer, unless you [choose to save them to the stick](player/README.md).
 
@@ -116,6 +118,10 @@ Made by [FOURFOUR](https://github.com/fourfourdev). It builds on the work of oth
 Independent project, not affiliated with or endorsed by AlphaTheta or Pioneer DJ. rekordbox, DDJ and CDJ are trademarks of their owners. No code or firmware from AlphaTheta or Pioneer DJ is included, and no music. The way the player talks to the DDJ-1000 was worked out from recordings of the USB traffic.
 
 You use it at your own risk. Keep a backup of your music and your rekordbox library.
+
+## Code signing
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). **This is planned and not active yet.** [Policy, roles and privacy](docs/CODE-SIGNING.md)
 
 ## License
 

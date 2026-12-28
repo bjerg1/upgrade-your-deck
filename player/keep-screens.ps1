@@ -1,6 +1,7 @@
 # Keeps the deck windows on their screens and the screens the right way up, also after the laptop was closed or a screen was plugged in again. Started hidden by start.ps1, ends with the player.
-param([int]$Port = 8790, [string]$Data = "$PSScriptRoot\data")
+param([int]$Port = 8790, [string]$Data)
 . "$PSScriptRoot\windows.ps1"
+if (-not $Data) { $Data = Get-DataFolder }
 $url = "http://127.0.0.1:$Port"; $file = "$Data\windows.json"; $saved = "$Data\screens.json"
 $first = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
 $win = @($first.windows | ForEach-Object { @{ d = $_.d; id = $_.id; h = [IntPtr]::Zero; look = 0 } })

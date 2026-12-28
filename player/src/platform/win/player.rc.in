@@ -1,0 +1,27 @@
+#include <winver.h>
+1 ICON "@CMAKE_SOURCE_DIR@/app/icon.ico"
+1 VERSIONINFO
+FILEVERSION @PLAYER_NUMBER@,0
+PRODUCTVERSION @PLAYER_NUMBER@,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Kaup Audio"
+      VALUE "FileDescription", "Upgrade Your Deck (player)"
+      VALUE "FileVersion", "@PLAYER_VERSION@"
+      VALUE "InternalName", "player"
+      VALUE "LegalCopyright", "GPL-3.0"
+      VALUE "OriginalFilename", "player.exe"
+      VALUE "ProductName", "Upgrade Your Deck"
+      VALUE "ProductVersion", "@PLAYER_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

@@ -100,7 +100,7 @@ canvas{display:block;width:100%;height:100%}
 /* Einstellungen: groß genug für die kleinen Monitore, am Regler oder mit der Maus bedienbar */
 .set{position:absolute;right:0;top:0;bottom:0;width:680px;z-index:5;background:var(--panel);display:grid;grid-template-rows:62px 1fr}.duo:not(.dual) .set,.quad .set{width:800px}
 .set .sh{display:flex;align-items:center;justify-content:space-between;background:var(--panel);border-bottom:1px solid var(--line);color:var(--text);font-size:28px;font-weight:600;padding:0 10px 0 24px}.set button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
-.sh button{width:50px;height:50px;display:grid;place-items:center}.srs{padding:6px 0;overflow:hidden;display:grid;align-content:space-evenly}
+.sh small{font-size:17px;font-weight:400;color:var(--mute);margin-left:16px}.sh button{width:50px;height:50px;display:grid;place-items:center}.srs{padding:6px 0;overflow:hidden;display:grid;align-content:space-evenly}
 .sr{padding:3px 24px;display:grid;grid-template-columns:184px 1fr;align-items:center;gap:0 16px}.sr.on{background:var(--sel)}.sr>b{font-size:20px;white-space:nowrap;font-weight:600;line-height:1.15}
 .sg{display:flex;gap:8px}.set .sg button{flex:1 1 0;font-size:20px;line-height:1.2;padding:6px 6px 8px;border-radius:8px;background:var(--panel2);color:var(--text);white-space:nowrap}.set .sg button.cur{background:var(--acc);color:var(--accT);font-weight:600}
 .sr.th{grid-template-columns:1fr;gap:5px}.set .th .sg button{padding:8px 4px 8px;font-size:18px}.dots{display:flex;height:22px;border-radius:4px;overflow:hidden;margin:0 4px 6px}.dots i{flex:1}

@@ -13,13 +13,17 @@ You need:
 - a USB stick with playlists exported from rekordbox
 - a screen for the decks: two small extra monitors (1024 × 600 fits best), one extra monitor, or just your main screen
 
+**With the installer:** run `UpgradeYourDeck-Setup.exe`. It puts an icon on the desktop, needs no administrator rights and installs updates over the old version. Settings, hot cues and the log are in `%LOCALAPPDATA%\Upgrade Your Deck` and stay there. The start window shows what is missing. Remove it in **Settings > Apps > Installed apps**.
+
+**With the ZIP:**
+
 1. Unpack the whole ZIP.
 2. Close rekordbox. Only one program can use the DDJ-1000 at a time.
 3. Connect the DDJ-1000 and the stick, then double-click `Start.cmd`. It checks everything first and tells you what is missing.
 4. On the first start, a window asks which screen shows what. Click a screen to change it: left decks, right decks, both sides or nothing. Your extra monitors show their choice, so you see at once if left and right are the wrong way round.
 5. To quit, double-click `Stop.cmd`.
 
-`player.exe` is not signed, so Windows may warn you on the first start. If you prefer, build it yourself (see below).
+The programs are not signed yet, so Windows may warn you on the first start. [This page explains why](https://github.com/fourfourdev/upgrade-your-deck/blob/main/docs/WINDOWS-WARNING.md). If you prefer, build it yourself (see below).
 
 `Setup.cmd` asks about the screens again, also while the player is running. On the main screen the decks open in a normal window, F11 makes it full screen. You can also open `http://127.0.0.1:8790/?deck=both` in a browser, or `?deck=1` and `?deck=2`. Messages and audio dropouts are written to `data\player.log`.
 
@@ -85,7 +89,7 @@ Supported files: MP3, WAV, AIFF and FLAC.
 
 ## Build it yourself
 
-You need Visual Studio with "Desktop development with C++" and CMake. Run `build.ps1`, then `Start.cmd`. `package.ps1` creates the ZIP.
+You need Visual Studio with "Desktop development with C++" and CMake. Run `build.ps1`, then `Start.cmd`. `package.ps1` creates the ZIP, `installer\build-installer.ps1` the installer (needs [Inno Setup](https://jrsoftware.org/isdl.php)). `installer\test-installer.ps1` installs, starts, updates and removes it on your computer. The version number is in the file `VERSION`.
 
 Tests that need no controller (their output is in German):
 

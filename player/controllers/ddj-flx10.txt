@@ -7,6 +7,7 @@
 name      = DDJ-FLX10
 midi      = DDJ-FLX10
 audio     = DDJ-FLX10 ASIO      # read from the device: 10 in, 4 out, 44100 Hz, buffer 256
+driver-page = https://support.alphatheta.com/en-US/products/16715825715481?section=26
 usb       = 2B73:0041
 outputs   = 1 2 3 4             # GUESSED: master left, right, headphones left, right
 jog-steps = 12960               # steps per turn. Measured on the device: 12942 in one turn by hand, so the same as the DDJ-1000

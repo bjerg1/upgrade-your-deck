@@ -46,6 +46,7 @@ function paint() {      // Farben setzen
 const NT = { id: 0, title: '', artist: '', key: '', cover: '', W: null, n: 0, dur: 0, beat: [], beats: [], bar: [], bpm: 0, cues: [], ovl: null };
 const D = [0, 1, 2, 3].map(i => ({ i, v: NT, title: '', artist: '', pos: 0, dur: 0, bpm: 0, pct: 0, range: null, loop: null, playing: false, msg: null }));
 let view = 'solo', act = 0, acts = [0], MASTER = 1, zoom = 4, elapsed = false, lib = false, setOpen = false, si = 0;
+let VERSION = '';      // Versionsnummer des Players, steht oben in den Einstellungen
 let SRC = {};      // Datenquelle: decks(), put(k, v), openSet(an), library(), row(i), title(i), back()
 const ZOOMS = [.5, 1, 2, 4, 8, 16, 32], zoomStep = n => { zoom = ZOOMS[clamp(0, ZOOMS.length - 1, ZOOMS.indexOf(zoom) + n)]; };
 const nophase = () => S.phase === 'aus' || (view !== 'solo' && S.phase2 === 'aus');
@@ -305,7 +306,7 @@ function mini(cv, x) { const o = typeof x.mini === 'function' ? x.mini(() => cv.
 const val = k => k === 'view' ? view : S[k], dots = t => `<div class="dots">${[t.bg, t.acc, ...t.w.slice(0, 2)].map(c => `<i style="background:${c}"></i>`).join('')}</div>`;
 function drawSet() {
   const el = $('.set'); if (!el) return;
-  el.innerHTML = `<div class="sh">Settings<button type="button" aria-label="Close">${svg(20, 20, '<path d="M3 3l14 14M17 3 3 17"/>')}</button></div><div class="srs">${SETS.map(([k, n, o], i) => `<div class="sr${i === si ? ' on' : ''}${k === 'theme' ? ' th' : ''}"><b>${n}</b><div class="sg">${o.map(([v, t]) => `<button type="button" class="${v === val(k) ? 'cur' : ''}" aria-pressed="${v === val(k)}" data-r="${i}" data-v="${v}">${k === 'theme' ? dots(TH[v]) : ''}${t}</button>`).join('')}</div>${k === 'phase' && S.phase !== 'aus' ? '<div class="pv"><canvas></canvas></div>' : ''}</div>`).join('')}</div>`;
+  el.innerHTML = `<div class="sh"><span>Settings${VERSION ? `<small>Version ${VERSION.replace('-', ' ')}</small>` : ''}</span><button type="button" aria-label="Close">${svg(20, 20, '<path d="M3 3l14 14M17 3 3 17"/>')}</button></div><div class="srs">${SETS.map(([k, n, o], i) => `<div class="sr${i === si ? ' on' : ''}${k === 'theme' ? ' th' : ''}"><b>${n}</b><div class="sg">${o.map(([v, t]) => `<button type="button" class="${v === val(k) ? 'cur' : ''}" aria-pressed="${v === val(k)}" data-r="${i}" data-v="${v}">${k === 'theme' ? dots(TH[v]) : ''}${t}</button>`).join('')}</div>${k === 'phase' && S.phase !== 'aus' ? '<div class="pv"><canvas></canvas></div>' : ''}</div>`).join('')}</div>`;
   el.querySelector('.sh button').onclick = () => SRC.openSet(false);
   el.querySelectorAll('.sg button').forEach(b => b.onclick = () => { si = +b.dataset.r; SRC.put(SETS[si][0], SETS[si][2].find(x => String(x[0]) === b.dataset.v)[0]); });
 }

@@ -149,6 +149,7 @@ void device(Mapping& m, const std::string& s)
     if (k == "name") m.name = v;
     else if (k == "midi") m.midi = v;
     else if (k == "audio") m.audio = v;
+    else if (k == "driver-page") {}             // nur für das Startfenster: Seite des Herstellers mit dem Treiber
     else if (k == "usb") {
         auto p = split(v, ':');
         if (p.size() != 2) bad("expected two numbers like 1234:ABCD");

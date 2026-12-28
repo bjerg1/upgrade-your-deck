@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <mmsystem.h>
+#include <shellapi.h>
 #include <xmmintrin.h>
 #include <cstring>
 #include <thread>
@@ -86,8 +87,26 @@ static int midi_monitor(const std::string& part)
 }
 static Bytes unhex(const std::string& s) { Bytes b; for (size_t i = 0; i + 1 < s.size(); i += 2) b.push_back((uint8_t)strtoul(s.substr(i, 2).c_str(), nullptr, 16)); return b; }
 
-int main(int argc, char** argv)
+// Die Angaben beim Start als UTF-8. argv käme in der Schreibweise des Systems, dann scheitern Ordner wie C:\Users\Jörg
+static std::vector<std::string> args_utf8()
 {
+    int n = 0;
+    std::vector<std::string> o;
+    LPWSTR* w = CommandLineToArgvW(GetCommandLineW(), &n);
+    for (int i = 0; w && i < n; i++) {
+        const int len = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string s(len > 0 ? len - 1 : 0, 0);
+        if (len > 1) WideCharToMultiByte(CP_UTF8, 0, w[i], -1, &s[0], len, nullptr, nullptr);
+        o.push_back(std::move(s));
+    }
+    if (w) LocalFree(w);
+    return o;
+}
+
+int main()
+{
+    const std::vector<std::string> argv = args_utf8();
+    const int argc = (int)argv.size();
     // Im ZIP liegt web neben player.exe, im Quellordner zwei Ebenen darüber (build/Release)
     std::string root = exe_dir();
     { std::error_code e; if (!fs::exists(upath(root + "/web"), e)) root += "/../.."; }
@@ -97,6 +116,7 @@ int main(int argc, char** argv)
     std::string diag_part;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i], v = i + 1 < argc ? argv[i + 1] : "";
+        if (a == "--version") { printf("%s\n", PLAYER_VERSION); return 0; }
         if (a == "--no-ddj") dry = true;
         else if (a == "--stick") { stick = v; i++; }
         else if (a == "--stick-read-only") stick_ro = true;
@@ -187,6 +207,8 @@ int main(int argc, char** argv)
     std::mutex sim_m;
     std::atomic<long> reports{0}, jog_err{0};
     std::atomic<bool> jog_reset{false};
+    std::mutex err_m;
+    std::string last_err;                       // warum noch kein Ton kommt, für das Startfenster
 
     ServerHooks sh;
     sh.state = [&] { return pl.state_json(now_s()); };
@@ -203,6 +225,8 @@ int main(int argc, char** argv)
             snprintf(b, sizeof b, "{\"ddj\":%s,\"blocks\":%ld,\"late\":%ld,\"over\":%ld,\"load\":%.4f,\"load_max\":%.4f,\"gap_max\":%.4f,\"reports\":%ld,\"jog_err\":%ld,\"master\":%.3f,\"playing\":%d}", pl.ddj_ok ? "true" : "false", g_asio.blocks, g_asio.late,
                      g_asio.over, g_asio.load, g_asio.load_max, g_asio.gap_max, reports.load(), jog_err.load(), pl.mix.met.master[0].load(), [&] { int n = 0; for (int i = 0; i < 4; i++) n += pl.deck[i]->playing; return n; }());
             r.body = b;
+            std::lock_guard<std::mutex> l(err_m);
+            r.body.insert(r.body.size() - 1, ",\"version\":" + jstr(PLAYER_VERSION) + ",\"error\":" + jstr(last_err));
         } else r.code = 404;
         if (r.body.empty() && r.code == 200) { r.code = 404; r.type = "text/plain"; r.body = "not found"; }
         return r;
@@ -229,7 +253,7 @@ int main(int argc, char** argv)
         }
     };
     if (!server_start(port, web, sh)) { say("The player is already running (port " + std::to_string(port) + " is in use)."); return 1; }
-    say("Player started, screens: http://127.0.0.1:" + std::to_string(port) + "/?deck=1 and ?deck=2");
+    say("Player started, version " PLAYER_VERSION ", screens: http://127.0.0.1:" + std::to_string(port) + "/?deck=1 and ?deck=2");
 
     std::thread jog([&] {
         FILE* f = joglog.empty() ? nullptr : _wfopen(upath(joglog).c_str(), L"wb");
@@ -272,7 +296,6 @@ int main(int argc, char** argv)
 
     bool audio = false, had_lock = false;
     double next_try = 0, next_log = now_s() + 30, next_stick = 0;
-    std::string last_err;
     long l_late = 0, l_over = 0;
     long seen_blocks = 0;
     double seen_t = 0;
@@ -317,7 +340,7 @@ int main(int argc, char** argv)
             }
             { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
             if (!err.empty() && err != last_err) say(err);
-            last_err = err;
+            { std::lock_guard<std::mutex> l(err_m); last_err = err; }
         }
         if (pl.ddj_ok && !dry) {
             if (dev->unlock) hs.tick(now);

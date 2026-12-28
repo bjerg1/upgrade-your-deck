@@ -12,9 +12,10 @@ public class SetupForm : Form {
   readonly List<int[]> m; public readonly int[] Role; public bool Ok;
   readonly List<Sign> signs = new List<Sign>(); Rectangle[] box; Rectangle go, stop, swap; float k = 1; int hot = -1;
   public SetupForm(List<int[]> monitors, int[] role, float scale) {
-    m = monitors; Role = role; k = scale; Text = "DDJ-1000 player: screens"; FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = MinimizeBox = false; AutoScaleMode = AutoScaleMode.None;
+    m = monitors; Role = role; k = scale; Text = "Upgrade Your Deck: screens"; FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = MinimizeBox = false; AutoScaleMode = AutoScaleMode.None;
     BackColor = BG; DoubleBuffered = true; KeyPreview = true; StartPosition = FormStartPosition.Manual; ClientSize = new Size((int)(860 * k), (int)(540 * k)); TopMost = true; Lay();
   }
+  public static string Later = "with Setup.cmd";
   static bool Home(int[] r) { return r[0] == 0 && r[1] == 0; }
   // a click gives the next role; if another screen has that role, the two trade places
   public static void Next(int[] role, int i) { int old = role[i], n = (old + 1) % 4; if (n > 0) for (int j = 0; j < role.Length; j++) if (j != i && role[j] == n) role[j] = old; role[i] = n; }
@@ -50,7 +51,8 @@ public class SetupForm : Form {
       if (i == hot) using (GraphicsPath p = Round(box[i], 16 * k)) using (Pen e = new Pen(TEXT, 2.5f * k)) g.DrawPath(e, p);
     }
     bool any = Any(Role);
-    Write(g, any ? "Only one screen? Set it to \"Both sides\". You can change all this later with Setup.cmd." : "No screen chosen: only the player starts, open the decks in a browser yourself.", 15 * k, FontStyle.Regular, DIM, new RectangleF(37 * k, 410 * k, 780 * k, 24 * k), StringAlignment.Near);
+    Write(g, any ? "Only one screen? Set it to \"Both sides\". You can change all this later " + Later + "." : "No screen chosen: only the player starts, open the decks in a browser yourself.", 15 * k, FontStyle.Regular, DIM, new RectangleF(37 * k, 410 * k, 780 * k, 24 * k), StringAlignment.Near);
+    Write(g, "Picture upside down? Turn it in the Windows display settings while the decks are open. It is remembered.", 15 * k, FontStyle.Regular, DIM, new RectangleF(37 * k, 434 * k, 780 * k, 24 * k), StringAlignment.Near);
     if (Pair()) { Fill(g, swap, 12 * k, hot == -4 ? Color.FromArgb(48, 54, 68) : CARD); Write(g, "Swap left and right", 17 * k, FontStyle.Regular, TEXT, swap, StringAlignment.Center); }
     Fill(g, stop, 12 * k, hot == -3 ? Color.FromArgb(48, 54, 68) : CARD); Write(g, "Cancel", 17 * k, FontStyle.Regular, TEXT, stop, StringAlignment.Center);
     Fill(g, go, 12 * k, hot == -2 ? Color.White : TEXT); Write(g, "Start", 18 * k, FontStyle.Bold, DARK, go, StringAlignment.Center);

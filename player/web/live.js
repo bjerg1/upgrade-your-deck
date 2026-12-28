@@ -118,3 +118,4 @@ function tick(now) { advance(now); render(); requestAnimationFrame(tick); }
 paint(); D.forEach(k => { k.msg = { text: 'Starting …', grey: true }; }); build();
 const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; };
 requestAnimationFrame(tick);
+fetch('/status').then(r => r.json()).then(s => { VERSION = s.version || ''; }).catch(() => {});

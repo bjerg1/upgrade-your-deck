@@ -7,6 +7,7 @@ midi      = DDJ-1000            # part of the MIDI name in Windows
 usb       = 2B73:0020
 audio     = DDJ-1000            # part of the name of the ASIO driver
 outputs   = 1 2 3 4             # master left, right, headphones left, right
+driver-page = https://support.alphatheta.com/en-US/products/4416565954585?section=26
 jog-steps = 12960               # steps per turn of the jog wheel
 level-scale = -37.5:07 -34.5:0E -31.5:15 -28.5:1D -25.5:24 -22.5:2B -19.5:32 -16.5:3A -13.5:41 -10.5:48 -7.5:4F -4.5:57 -1.5:5E 1.5:65 4.5:6D 7.5:74 10.5:7B 13.5:7F   # from this level in dB: this value
 

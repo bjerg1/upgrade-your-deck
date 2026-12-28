@@ -54,6 +54,7 @@ The list is `diagnose\steps.txt`. It was written for the DDJ-FLX10, for other co
 name      = DDJ-1000
 midi      = DDJ-1000            # part of the MIDI name in Windows
 audio     = DDJ-1000            # part of the name of the ASIO driver
+driver-page = https://...       # optional: official page with the driver, shown when it is missing
 
 [controls]
 # message  number  action     deck  value

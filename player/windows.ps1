@@ -55,6 +55,10 @@ public class Screens {
     SetWindowPos(h, (IntPtr)(top ? -1 : -2), m[0], m[1], m[2], m[3], 0x30); SetThreadDpiAwarenessContext(old); return true; }
 }
 "@ }
+# Where the player keeps settings, hot cues and its log. The ZIP keeps them in its own folder. An installed copy (it has the file installed.txt)
+# keeps them in the user's profile, so they survive an update.
+function Get-DataFolder { if (Test-Path -LiteralPath "$PSScriptRoot\installed.txt") { "$env:LOCALAPPDATA\Upgrade Your Deck" } else { "$PSScriptRoot\data" } }
+function Get-PlayerVersion { try { "$(Get-Content -LiteralPath "$PSScriptRoot\VERSION" -TotalCount 1 -ErrorAction Stop)".Trim() } catch { 'unknown' } }
 # Windows keeps the rotation separately for every combination of screens, so screens mounted upside down flip back when the laptop is closed.
 # screens.json has the right rotation and the combination it was read with.
 function Get-ScreenSet { (@([Screens]::Ids()) | Sort-Object) -join '|' }

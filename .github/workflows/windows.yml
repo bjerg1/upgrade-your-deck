@@ -1,0 +1,38 @@
+# Builds the Windows installer from this repository, then installs, updates and removes it on a fresh computer.
+name: Windows
+on:
+  push:
+    branches: [windows-installer]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the player
+        run: .\build.ps1
+      - name: Check the controller files
+        run: .\build\Release\player.exe --check-controllers
+      - name: Inno Setup, if it is not there
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build the installer
+        run: .\installer\build-installer.ps1
+      - name: Install, start, update and remove
+        run: .\installer\test-installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-your-deck-windows
+          path: |
+            player/dist/UpgradeYourDeck-Setup.exe
+            player/dist/*.zip
+          if-no-files-found: error
