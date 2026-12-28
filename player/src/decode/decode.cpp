@@ -51,8 +51,9 @@ struct DecodeJob {
 
 std::shared_ptr<DecodeJob> decode_open(const fs::path& file, double seconds, std::string& err)
 {
+    const fs::path ext = file.extension();
     std::string kind;
-    for (auto c : file.extension().native()) kind += c > 0 && c < 128 ? (char)tolower((int)c) : '?';       // string() wirft bei Zeichen, die Windows nicht umsetzen kann
+    for (auto c : ext.native()) kind += c > 0 && c < 128 ? (char)tolower((int)c) : '?';       // string() wirft bei Zeichen, die Windows nicht umsetzen kann
     // Hier käme ein zweiter Dekoder dazu (Windows: Media Foundation, Linux: z. B. FFmpeg). miniaudio kann kein AAC.
     if (kind == ".m4a" || kind == ".mp4" || kind == ".aac") { err = "AAC is not supported yet"; return nullptr; }
     auto j = std::make_shared<DecodeJob>();

@@ -532,6 +532,9 @@ static void test_fx()
         bool thrown = false;
         try { for (const char* x : {"/Contents/\xe9\xff\x80.wav", "\xed\xa0\x80", "\xf8\x88", "\xc0\xaf"}) { std::string why; fs::path p = upath(x); decode_open(p, 10, why); (void)slurp(p); } } catch (const std::exception&) { thrown = true; }
         check(!thrown, "ein Pfad mit kaputten Zeichen wirft keine Ausnahme");
+        std::string aac;
+        decode_open(upath("/x/ein ganz normaler, etwas längerer Name.M4A"), 10, aac);
+        check(aac.rfind("AAC", 0) == 0, "die Endung der Datei wird erkannt");
     }
     {
         auto at = [](int c) { return std::pair((c - 0x81) / 2 * 7 % 12, (c - 0x81) % 2); };
