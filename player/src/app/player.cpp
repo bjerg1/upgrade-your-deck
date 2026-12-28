@@ -155,7 +155,7 @@ bool Player::write_cue()
     CueWrite r;
     {
         std::lock_guard<std::mutex> l(files_);
-        if (stick_id && stick_id(root) != t.stick) return false;        // gerade gewechselt: nie auf einen anderen Stick schreiben
+        if (stick_id && (t.stick.empty() || t.stick[0] == '?' || stick_id(root) != t.stick)) return false;        // gerade gewechselt: nie auf einen anderen Stick schreiben
         r = write_hot_cue(root + t.anlz, backup_dir + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
     }
     if (r == CueWrite::DONE) {

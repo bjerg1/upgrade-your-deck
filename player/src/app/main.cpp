@@ -70,14 +70,17 @@ static std::string find_stick()
     }
     return "";
 }
-// Kennung: die Nummer, die der Datenträger beim Formatieren bekam, bei einem Ordner auch dessen Pfad. Leer: nicht da
+// Kennung: die Nummer, die der Datenträger beim Formatieren bekam, bei einem Ordner auch dessen Pfad. Leer: nicht da.
+// "?" vorn: Laufwerk ohne Nummer. Es wird gelesen, aber nie beschrieben, denn zwei Sticks wären nicht zu unterscheiden
 static std::string stick_id(const std::string& root)
 {
     std::error_code e;
     if (root.empty()) return "";
-    const fs::path p = fs::canonical(upath(root + "/"), e);
+    if (!fs::exists(upath(root + "/"), e)) return "";
+    fs::path p = fs::canonical(upath(root + "/"), e);
+    if (e) p = fs::absolute(upath(root + "/"), e);      // manche virtuellen Laufwerke kennen keinen endgültigen Pfad
     DWORD nr = 0;
-    if (e || !GetVolumeInformationW((p.root_name().wstring() + L"\\").c_str(), nullptr, 0, &nr, nullptr, nullptr, nullptr, 0)) return "";
+    if (!GetVolumeInformationW((p.root_name().wstring() + L"\\").c_str(), nullptr, 0, &nr, nullptr, nullptr, nullptr, 0) || !nr) return "?" + p.generic_u8string();
     char b[16];
     snprintf(b, sizeof b, "%04X-%04X", (unsigned)nr >> 16, (unsigned)nr & 0xFFFF);
     return b + p.relative_path().generic_u8string();
