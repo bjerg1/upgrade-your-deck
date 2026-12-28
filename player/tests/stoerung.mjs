@@ -1,5 +1,5 @@
 // Prüft Störungen im laufenden Betrieb ohne DDJ: Controller und Stick ab und an, kaputte Daten, fremde Anfragen, Klicks während eines Umbaus.
-// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...], Sticks aus make_stick.py   Teile: controller library klicks restzeit stick hotcues kaputt server
+// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...], Sticks aus make_stick.py   Teile: controller library klicks restzeit backspin stick hotcues kaputt server
 // Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen, geschrieben wird höchstens auf Kopien. STICK_K = Stick mit kaputten Zeichen. Mit WEB und PLAYER prüft man einen anderen Stand.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, truncateSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
@@ -136,6 +136,22 @@ const TEILE = {
         const x = JSON.parse(await p.js(`(async () => { let lo = 1, n = 0, rahmen = new Set(); const t0 = performance.now(); while (performance.now() - t0 < 1300) { await new Promise(requestAnimationFrame); const e = document.querySelector('${sel}'); if (!e) continue; n++; lo = Math.min(lo, +getComputedStyle(e).opacity); for (const q of ['.warn', '.warn .bar', '.warn .info', '.fd.warn']) { const w = document.querySelector(q); if (w) rahmen.add(getComputedStyle(w, '::after').opacity); } } return JSON.stringify({ lo, n, blinkt: rahmen.size > 1 }); })()`));
         check(x.n > 10 && x.lo === 1 && x.blinkt, `letzte 30 s, ${sel.startsWith('.fd') ? 'Library' : v}: Zeit immer voll sichtbar, nur der Rahmen blinkt`, JSON.stringify(x)); await p.shot(`rest-${v}${sel.startsWith('.fd') ? '-library' : ''}.png`);
       }
+    } finally { await r.stop(); }
+  },
+  // Backspin: die Screens legen denselben Weg zurück wie der Ton und hängen kaum hinterher
+  async backspin() {
+    const r = new Rig('backspin', 18810); r.plug(A); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.chrome(); await r.midi('b0137f'); await r.load(0, 0); await r.midi('900b7f'); await until(async () => (await r.state()).decks[0].time > 12, 20000); const p = await r.page(1); await wait(500);
+      await p.js("window.W = []; window.Z = []; { const alt = take; take = st => { W.push([st.decks[0].stamp, st.decks[0].time]); alt(st); }; es.onmessage = e => take(JSON.parse(e.data)); } (function f(t) { Z.push([t / 1000 - CLK, D[0].pos]); requestAnimationFrame(f); })(performance.now()); 1");
+      let pos = 0; const hid = (flags, d) => { pos = (pos + Math.round(d)) & 65535; const b = Buffer.alloc(64); b[1] = 0x20; b[2] = flags; b[4] = 0xC9; b.writeUInt16LE(pos, 5); return r.post('/sim', { hid: b.toString('hex') }); };
+      // anreißen mit achtfachem Tempo, loslassen, ausrollen; 7,2 Ticks je ms sind normales Tempo
+      const t0 = performance.now(); let last = t0; for (;;) { const t = performance.now(), a = (t - t0) / 1000; if (a > 1.6) break; const v = a < .15 ? -8 * a / .15 : -8 * Math.exp(-(a - .15) * 2.5); await hid(a < .15 ? 0x2A : 0x22, v * 7.2 * (t - last)); last = t; await wait(3); } await hid(0x12, 0); await wait(700);
+      const { W, Z } = JSON.parse(await p.js('JSON.stringify({ W, Z })')), at = t => { let i = W.findIndex(w => w[0] >= t); if (i < 1) return null; const [a, b] = [W[i - 1], W[i]]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]); };
+      const hi = Math.max(...W.map(w => w[1])), i0 = W.findIndex(w => w[1] === hi), ende = W.slice(i0).findIndex((w, i, a) => i > 5 && a[i + 1] && a[i + 1][1] > w[1] + .001) + i0, ta = W[i0][0], tb = W[ende][0], weg = hi - W[ende][1], F = Z.filter(z => z[0] > ta && z[0] < tb), bild = Math.max(...Z.map(z => z[1])) - Math.min(...F.map(z => z[1]), ...Z.filter(z => z[0] >= tb && z[0] < tb + .2).map(z => z[1]));
+      let best = [1e9, 0]; for (let l = -10; l <= 120; l++) { let e = 0, n = 0; for (const [t, x] of F) { const y = at(t - l / 1000); if (y !== null) { e += (y - x) ** 2; n++; } } if (n && e / n < best[0]) best = [e / n, l]; } const fern = Math.max(...F.map(([t, x]) => Math.abs((at(t) ?? x) - x)));
+      check(weg > 2 && Math.abs(bild / weg - 1) < .03, 'Backspin: derselbe Weg auf dem Screen wie im Ton', `${bild.toFixed(2)} von ${weg.toFixed(2)} s Musik in ${(tb - ta).toFixed(2)} s`); check(best[1] <= 35, 'Verzug des Bildes', `${best[1]} ms, höchstens ${fern.toFixed(2)} s Musik daneben, ${F.length} Bilder`);
+      check(!p.errors.length, 'keine Skriptfehler', p.errors[0] || '');
     } finally { await r.stop(); }
   },
   // Stick im laufenden Betrieb ab, ein anderer mit denselben Nummern und Pfaden dran

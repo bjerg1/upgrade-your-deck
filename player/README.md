@@ -35,7 +35,7 @@ The programs are not signed yet, so Windows may warn you on the first start. [Th
 
 ### Hot cues and your stick
 
-**The player does not change your stick** unless you switch that on. Hot cues you set or delete are kept on this computer in `data\hotcues.txt` and are back the next time you load the track. Delete that file to get back the ones from the stick.
+**The player does not change your stick** unless you switch that on. Hot cues you set or delete are kept on this computer in `data\hotcues.txt` and are back the next time you load the track from that stick. They never show up on another stick, and if you changed the cue in rekordbox since, the one from rekordbox counts. Delete that file to get back the ones from the stick.
 
 You can also have them saved to the stick:
 
@@ -52,7 +52,7 @@ Your rekordbox collection never changes. Exporting a track again replaces its ho
 **Used on a real DDJ-1000**
 
 - Browsing playlists and loading tracks from the controller
-- Play, cue, tempo, scratching, nudging and backspins
+- Play, cue, tempo, scratching and nudging
 - Trim, EQ and channel faders
 - Setting and deleting hot cues, shown on the deck screens
 - Beat Sync, tempo range and Master Tempo
@@ -65,6 +65,9 @@ Your rekordbox collection never changes. Exporting a track again replaces its ho
 
 **Built, but only checked by automatic tests or not confirmed on the controller yet**
 
+- Backspins. On a real DDJ-1000 they looked too slow on the deck screens. The picture now follows the wheel more closely, but nobody has checked that on the controller yet.
+- Pulling the controller or the USB stick while playing. The music position keeps running, a message appears on the screens, and both are picked up again without a restart. So far only simulated.
+- Audio buffers above 256 samples
 - Loops, beat loops, beat jump, quantize, slip and reverse
 - Hot cues that hold a loop, track search, crossfader and headphone cue
 - Key Sync and Key Reset
@@ -99,6 +102,8 @@ build\Release\pruefen.exe stick D:             decodes every track on the stick 
 build\Release\pruefen.exe hotcues D: WORKFOLDER   writes hot cues into copies of the analysis files
 build\Release\pruefen.exe belegung WORKFOLDER     controller files and the MIDI monitor
 node tests\oberflaeche.mjs D: WORKFOLDER       the whole player with an invisible Chrome
+python tests\make_stick.py FOLDER               makes a small stick with test tones
+node tests\stoerung.mjs FOLDER_A FOLDER_B WORKFOLDER   pulls controller and stick, broken data, taps
 ```
 
 ## More

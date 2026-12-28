@@ -26,7 +26,7 @@ const miniOf = id => again => { if (!id) return null; if (!MINI.has(id)) { MINI.
 
 // Positions-Nachführung. Der Player meldet die Position rund 60 Mal pro Sekunde. Die Anzeige läuft LAG Sekunden hinterher:
 // so liegt fast immer schon der nächste Messwert vor, und beim Anhalten oder bei CUE muss nichts geschätzt und wieder zurückgenommen werden.
-const LAG = .04, STILL = .03;      // STILL: kommt so lange kein neuer Wert, steht das Deck
+const LAG = .04, LAG_S = .012, STILL = .03;      // LAG_S: mit der Hand am Teller, da zählt jede Millisekunde. STILL: kommt so lange kein neuer Wert, steht das Deck
 function sample(tr, t, x, r, LP) {
   const b = tr.b || (tr.b = []), l = b[b.length - 1]; if (!l) { b.push([t, x]); return; }
   const dt = t - l[0]; if (dt <= 0) { l[1] = x; return; }
@@ -36,16 +36,16 @@ function sample(tr, t, x, r, LP) {
   b.push([t, x]); if (b.length > 6) b.shift();
 }
 // now und last in der Uhr des Players (s); last = Zeitpunkt ihrer letzten Ablesung
-function follow(tr, now, last, r, LP) {
+function follow(tr, now, last, r, LP, scr) {
   const b = tr.b, n = b ? b.length : 0; if (!n) { tr.run = false; return tr.p = 0; }
-  const e = b[n - 1], f = b[0], T = now - LAG, fresh = last - e[0] < STILL, v = n > 1 ? (e[1] - f[1]) / (e[0] - f[0]) : 0, run = tr.run = fresh && n > 3 && Math.abs(v / r - 1) < .25;
+  const e = b[n - 1], f = b[0], T = now - (scr ? LAG_S : LAG), fresh = last - e[0] < STILL, v = n > 1 ? (e[1] - f[1]) / (e[0] - f[0]) : 0, run = tr.run = !scr && fresh && n > 3 && Math.abs(v / r - 1) < .25;
   const L = LP ? LP[1] - LP[0] : 0, inL = L > 0 && e[1] >= LP[0] - .05 && e[1] < LP[1] + .05, wrap = x => inL && x >= LP[1] ? LP[0] + (x - LP[0]) % L : x; let x;
   if (run) { let m = 0; for (const q of b) m += q[1] - r * q[0]; x = m / n + r * Math.min(T, now - last < .06 ? e[0] + .012 : e[0] + .3); }
-  else if (T >= e[0]) x = e[1] + (fresh ? v * Math.min(.02, T - e[0]) : 0);
+  else if (T >= e[0]) x = e[1] + (fresh ? (scr && n > 1 ? (e[1] - b[n - 2][1]) / (e[0] - b[n - 2][0]) : v) * Math.min(.02, T - e[0]) : 0);
   else { let i = n - 1; while (i > 0 && b[i - 1][0] > T) i--; x = i ? b[i - 1][1] + (b[i][1] - b[i - 1][1]) * (T - b[i - 1][0]) / (b[i][0] - b[i - 1][0]) : f[1]; }
   const dt = tr.t === undefined ? 0 : clamp(0, .1, now - tr.t); tr.t = now; x = wrap(x);
   let p = !Number.isFinite(tr.p) || tr.jump ? x : wrap(tr.p + (run ? dt * r : 0)), d = x - p; if (inL && Math.abs(d) > L / 2) d -= Math.sign(d) * L; tr.jump = false;
-  p = Math.abs(d) > .08 ? x : wrap(p + d * (run ? .03 + .09 * Math.min(1, Math.abs(d) / .015) : .5)); return tr.p = !run && Math.abs(x - p) < .0005 ? x : p;
+  p = Math.abs(d) > .08 ? x : wrap(p + d * (run ? .03 + .09 * Math.min(1, Math.abs(d) / .015) : scr ? .9 : .5)); return tr.p = !run && Math.abs(x - p) < .0005 ? x : p;
 }
 // Loop-Länge aus dem Beatgrid; nur glatte Längen bekommen eine Zahl
 function loopText(v, LP) {
@@ -100,7 +100,7 @@ function advance(now) {
     const k = D[i], p = P[i], d = p.d, u = p.u, v = k.v; k.playing = online && !!d.playing;
     const lu = ST.decks_usb[i] || {}, lp = u ? u.loop : lu.loop && d.time > lu.loop[0] - .05 && d.time < lu.loop[1] + .1 ? lu.loop : null;      // am DDJ nicht gewähltes Deck: Bereich und Loop von zuletzt
     if (u) k.pct = u.pct; else if (d.tempo) k.pct = (d.tempo - 1) * 100; else if (k.playing && d.rate > 0) k.pct = Math.round((d.rate - 1) * 1000) / 10; else if (v === NT) k.pct = 0;
-    const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp)) || 0; k.run = p.tr.run;
+    const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp, d.scr)) || 0; k.run = p.tr.run;
     if (!(lp && has)) k.loop = null; else if (!k.loop || k.loop[0] !== lp[0] || k.loop[1] !== lp[1] || k.loop[3] !== v) k.loop = [lp[0], lp[1], loopText(v, lp), v];
     k.bpm = !has ? 0 : u ? u.bpm : (d.tempo && d.obpm || v.bpm) * r; k.range = lu.range || null; const ld = p.ld && !p.ld.err && v === NT; k.title = v.title || (ld ? p.ld.title : v === NT && performance.now() < p.nach ? p.ldTitel : '') || (has || p.loading ? d.title : '') || ''; k.artist = v.artist || (has && d.artist) || ''; k.msg = message(k, p);
   }
