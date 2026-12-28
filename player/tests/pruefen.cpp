@@ -56,17 +56,18 @@ static std::shared_ptr<Audio> kicks(double sec, double sr)       // kurze Schlä
 struct Rig {                                    // Deck mit künstlicher Uhr und künstlichem Teller (1000 Berichte je Sekunde)
     Deck d{FS};
     double t = 100, next = 100, frac = 0;
+    int block = 256;                            // Puffer des Treibers in Frames
     std::function<double(double)> speed = [](double) { return 0.0; };
     std::function<bool(double)> touch = [](double) { return false; };
     std::vector<float> out;
     void run(double sec)
     {
-        for (int b = 0, n = (int)(sec * FS / 256); b < n; b++) {
+        for (int b = 0, n = (int)(sec * FS / block); b < n; b++) {
             while (next <= t) { frac += speed(next) * 0.001 / JOG_TURN * JOG_TICKS; int k = (int)floor(frac); frac -= k; d.platter.push(next, k, touch(next)); next += 0.001; }
             size_t o = out.size();
-            out.resize(o + 512);
-            d.render(&out[o], 256, t);
-            t += 256 / FS;
+            out.resize(o + block * 2);
+            d.render(&out[o], block, t);
+            t += block / FS;
         }
     }
 };
@@ -92,6 +93,28 @@ static void test_core()
         char b[100];
         snprintf(b, sizeof b, "%.0f Hz, Datei %.0f, Tempo x%.3f, Störabstand", hz, sr, rate);
         check(s > 75, b, s, "dB");
+    }
+    puts("Scratch und Backspin bei jedem Puffer, den der Treiber anbietet");
+    for (int n : {64, 128, 256, 441, 512, 1024, 2048}) {
+        Rig r;                                  // Hand dreht gleichmäßig, 1000 Hz müssen ein sauberer Ton bleiben
+        r.block = n;
+        r.d.send(Deck::LOAD, 0, track(sine(1000, 12, 44100)));
+        r.d.send(Deck::PLAY);
+        r.run(3);
+        r.touch = [](double) { return true; };
+        r.speed = [](double) { return -1.0; };
+        r.run(1.5);
+        const double s = snr(r.out, r.out.size() / 2 - 40000, 32768, 1000);
+        // Backspin: anreißen, loslassen, ausrollen. Springt der Ton dabei, zeigt das der größte Schritt zwischen zwei Frames
+        r.touch = [](double t) { return t < 104.7; };
+        r.speed = [](double t) { return t < 104.7 ? -4.0 : -4.0 * exp(-(t - 104.7) * 3); };
+        const size_t from = r.out.size();
+        r.run(1);
+        double step = 0;
+        for (size_t i = from + 2; i < r.out.size(); i += 2) step = std::max(step, (double)fabs(r.out[i] - r.out[i - 2]));
+        char b[100];
+        snprintf(b, sizeof b, "Puffer %d: Störabstand beim Scratch (größter Schritt beim Backspin %.2f)", n, step);
+        check(s > 25 && step < 0.75, b, s, "dB");
     }
     {   // hohe Töne dürfen bei schnellem Vorlauf nicht als falsche Töne zurückkommen
         Rig r;

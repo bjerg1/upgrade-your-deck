@@ -20,7 +20,7 @@ struct Kernel {
 };
 const Kernel K;
 
-// Jog-Verhalten, an rekordbox gemessen: Nachlauf 8 ms, Anschieben am Rand rund 4,5 % je Umdrehungstempo.
+// Jog-Verhalten, an rekordbox gemessen: Nachlauf 8 ms (bei großem Puffer mehr, siehe render), Anschieben am Rand rund 4,5 % je Umdrehungstempo.
 constexpr double LAG = 0.007, SPRING = 1.0 / 0.0015, BEND = 0.045, BEND_MAX = 0.5;
 constexpr double STILL = 0.04;                  // langsamer gilt der losgelassene Teller als stehend
 constexpr double FREE = 40 / JOG_TICKS * JOG_TURN;      // so weit muss er bei Pause ohne Berührung gedreht sein
@@ -362,9 +362,12 @@ void Deck::render(float* out, int n, double t0)
         apply(c);
     }
     qr_.store(r, std::memory_order_release);
+    // Ein Block reicht bis t0 + n Frames, Berichte des Tellers gibt es aber erst bis t0. Bei großem Puffer muss er weiter zurückliegen,
+    // sonst fehlt am Ende jedes Blocks der Weg und das Scratchen zerhackt.
+    if (const double lag = std::max(LAG, n / fs_ + 0.0012); lag != lag_) { lag_ = lag; last_at_ = platter.at(t0 - lag_); }
     if (!tr_) {
         memset(out, 0, sizeof(float) * 2 * n);
-        last_at_ = platter.at(t0 - LAG); vp_ = 0; was_touch_ = platter.touched();
+        last_at_ = platter.at(t0 - lag_); vp_ = 0; was_touch_ = platter.touched();
         playing = scratching = cueing = false; speed = 0; publish(0, t0);
         loop_on = slipping = reverse = false; loop_in = loop_out = -1; slip = slip_; quantize = quant_; vinyl = vinyl_; master_tempo = mt_; key = key_;
         return;
@@ -377,7 +380,7 @@ void Deck::render(float* out, int n, double t0)
     publish(p_ / sr, t0);
     for (int b = 0; b < n; b += SUB) {
         int m = n - b < SUB ? n - b : SUB;
-        double from = last_at_, to = platter.at(t0 - LAG + (b + m) * dt), len = m * dt;
+        double from = last_at_, to = platter.at(t0 - lag_ + (b + m) * dt), len = m * dt;
         last_at_ = to;
         vp_ += ((to - from) / len - vp_) * (1 - exp(-len / 0.010));
         const bool run = play_ || prev_ || hotprev_;
