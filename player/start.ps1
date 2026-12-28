@@ -95,10 +95,14 @@ if (-not $NoWindows) {
   if ($keep) { Start-Process -WindowStyle Hidden powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$dir\keep-screens.ps1`"", '-Port', $Port, '-Data', "`"$data`"" }
   if (-not [SetupForm]::Any($role)) { Write-Host "`n  Open $url/?deck=both in a browser, or ?deck=1 and ?deck=2." -ForegroundColor Cyan }
 }
-for ($t = 0; $t -lt 24; $t++) { try { $s = Invoke-RestMethod "$url/status" -TimeoutSec 1; if ($s.ddj -and $s.blocks -gt 0) { break } } catch {}; Start-Sleep -Milliseconds 500 }
+# sound means: the controller is there and the driver keeps fetching blocks. A number that stands still is a controller that was unplugged
+$sound = $false; $last = -1
+for ($t = 0; $t -lt 24 -and -not $sound; $t++) { $s = $null; try { $s = Invoke-RestMethod "$url/status" -TimeoutSec 1 } catch {}
+  if ($s) { $sound = $s.ddj -and $last -ge 0 -and $s.blocks -gt $last; $last = $s.blocks }; if (-not $sound) { Start-Sleep -Milliseconds 500 } }
 $log = @(Get-Content -LiteralPath "$data\player.log" -Tail 60 -Encoding UTF8 -ErrorAction SilentlyContinue)      # what this controller does not have
 for ($i = $log.Count - 1; $i -ge 0 -and $log[$i] -notlike '*  Player started*'; $i--) { if ($log[$i] -match '^\S+ \S+  (.* (runs without: |still needs ).*)$') { Write-Host; Warn $Matches[1] } }
-if ($s.ddj -and $s.blocks -gt 0) { Write-Host "`n  The player is running. $(if (-not $FromApp) { 'Use Stop.cmd to quit, Setup.cmd to change the screens.' })`n" -ForegroundColor Green; if (-not $FromApp) { Start-Sleep -Seconds 3 }; exit 0 }
+if ($sound) { Write-Host "`n  The player is running. $(if (-not $FromApp) { 'Use Stop.cmd to quit, Setup.cmd to change the screens.' })`n" -ForegroundColor Green; if (-not $FromApp) { Start-Sleep -Seconds 3 }; exit 0 }
+if ($s.error) { Warn $s.error }
 Write-Host "`n  The player has no sound yet. Last messages ($data\player.log):`n" -ForegroundColor Yellow
 Get-Content -LiteralPath "$data\player.log" -Tail 4 -Encoding UTF8 -ErrorAction SilentlyContinue
 Leave 1

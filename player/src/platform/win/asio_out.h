@@ -14,10 +14,13 @@ void asio_names(char *out, int len);
 /* channels, sample rates and buffer of one driver as text; plays nothing */
 void asio_info(const char *name, char *out, int len);
 /* opens the first driver whose name contains name_part and nch of its outputs
- * (chs, from 0); returns 0 and the rate / block size it runs at */
+ * (chs, from 0); returns 0 and the rate / block size it runs at,
+ * -1 = no such driver installed, -2 = the driver does not start. Always call from the same thread */
 int asio_open(const char *name_part, const int *chs, int nch, AsioRender render, float *rate, int *block,
               char *name_out, int name_len);
 int asio_start(void);
+/* 1 once after the driver asked to be opened again (new buffer size, sample rate, clock) */
+int asio_reset_wanted(void);
 typedef struct { volatile long blocks, late, over; volatile double load, load_max, gap_max; } AsioStat;
 extern AsioStat g_asio;      /* Zähler seit dem Start; load = Anteil der Blockzeit */
 void asio_close(void);

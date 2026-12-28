@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const [stick, tmp] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = 18791, CDP = 19337, U = `http://127.0.0.1:${PORT}`;
+const [stick, tmp] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = +process.env.PORT || 18791, CDP = PORT + 546, U = `http://127.0.0.1:${PORT}`;
 mkdirSync(tmp, { recursive: true }); rmSync(join(tmp, 'chrome'), { recursive: true, force: true });
 const player = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--stick-read-only', '--web', join(HERE, '../web'), '--port', PORT, '--stick', stick, '--data', join(tmp, 'daten'), '--jog-log', join(tmp, 'jog.bin')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 player.stdout.on('data', d => process.stdout.write('  [player] ' + d));

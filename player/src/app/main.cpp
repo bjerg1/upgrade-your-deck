@@ -17,6 +17,7 @@
 #include "../ui/server.h"
 #include "control.h"
 #include "jogout.h"
+#include "link.h"
 
 static std::atomic<bool> g_quit{false};
 static Player* g_player;
@@ -28,10 +29,18 @@ static double block_time(int n)         // Zeit des Blocks, vom Zittern der Aufr
     double now = now_s(), e = now - (t + n / g_rate);
     return t = fabs(e) > 0.05 ? now : t + n / g_rate + e * 0.02;
 }
-static void render(float* out, int nch, int n)
+static std::mutex g_render;                      // Treiber oder stille Uhr, nie beide
+static std::atomic<double> g_asio_t{0};         // wann der Treiber zuletzt einen Block geholt hat
+static void render_now(float* out, int n)
 {
     _mm_setcsr(_mm_getcsr() | 0x8040);          // winzige Zahlen sofort als 0 rechnen
-    if (nch == 4) g_player->audio(out, n, block_time(n));
+    g_player->audio(out, n, block_time(n));
+}
+static void render(float* out, int nch, int n)
+{
+    g_asio_t = now_s();
+    std::unique_lock<std::mutex> l(g_render, std::try_to_lock);     // nie warten; belegt ist es nur im Moment des Wechsels
+    if (nch == 4 && l) render_now(out, n);
     else memset(out, 0, sizeof(float) * nch * n);
 }
 static BOOL WINAPI on_ctrl(DWORD) { g_quit = true; Sleep(3000); return TRUE; }
@@ -54,11 +63,37 @@ static std::string find_stick()
     DWORD m = GetLogicalDrives();
     for (char c = 'D'; c <= 'Z'; c++) {
         std::string r = std::string(1, c) + ":";
-        if (!(m >> (c - 'A') & 1) || GetDriveTypeA((r + "\\").c_str()) == DRIVE_CDROM) continue;
+        if (!(m >> (c - 'A') & 1)) continue;
+        if (const UINT k = GetDriveTypeA((r + "\\").c_str()); k == DRIVE_CDROM || k == DRIVE_REMOTE) continue;     // ein Netzlaufwerk kann lange hängen
         std::error_code e;
         if (fs::exists(upath(r + "/PIONEER/rekordbox/export.pdb"), e)) return r;
     }
     return "";
+}
+// Kennung: die Nummer, die der Datenträger beim Formatieren bekam, bei einem Ordner auch dessen Pfad. Leer: nicht da.
+// "?" vorn: Laufwerk ohne Nummer. Es wird gelesen, aber nie beschrieben, denn zwei Sticks wären nicht zu unterscheiden
+static std::string stick_id(const std::string& root)
+{
+    std::error_code e;
+    if (root.empty()) return "";
+    if (!fs::exists(upath(root + "/"), e)) return "";
+    fs::path p = fs::canonical(upath(root + "/"), e);
+    if (e) p = fs::absolute(upath(root + "/"), e);      // manche virtuellen Laufwerke kennen keinen endgültigen Pfad
+    DWORD nr = 0;
+    if (!GetVolumeInformationW((p.root_name().wstring() + L"\\").c_str(), nullptr, 0, &nr, nullptr, nullptr, nullptr, 0) || !nr) return "?" + p.generic_u8string();
+    char b[16];
+    snprintf(b, sizeof b, "%04X-%04X", (unsigned)nr >> 16, (unsigned)nr & 0xFFFF);
+    return b + p.relative_path().generic_u8string();
+}
+// Dasselbe und der Stand der Datenbank: ändert sich, wenn der Stick weg ist, ein anderer steckt oder rekordbox neu exportiert hat
+static std::string stick_mark(const std::string& root)
+{
+    std::error_code e, f;
+    const fs::path p = upath(root + "/PIONEER/rekordbox/export.pdb");
+    const auto n = fs::file_size(p, e);
+    const auto t = fs::last_write_time(p, f);
+    const std::string id = e || f ? "" : stick_id(root);
+    return id.empty() ? "" : id + "|" + std::to_string(n) + "|" + std::to_string(t.time_since_epoch().count());
 }
 static std::string exe_dir()
 {
@@ -178,6 +213,7 @@ int main()
     g_player = &pl;
     pl.log = say;
     pl.stick_ok = [](const std::string& r) { return volume_ok(r); };
+    pl.stick_id = stick_id;
     // Auf den Stick geschrieben wird nur, wenn es jemand ausdrücklich eingeschaltet hat (Start.cmd -SaveCuesToStick on)
     std::string save_cues;
     { std::ifstream f(upath(data + "/save-cues-to-stick.txt")); f >> save_cues; }
@@ -190,14 +226,15 @@ int main()
         say("Saving hot cues to the stick is on, originals go to data" + std::string(b));
     }
     for (size_t i = 0; i < map_err.size(); i++) { if (i < 20) say("Controller file " + map_err[i]); else { say("and " + std::to_string(map_err.size() - i) + " more"); break; } }
-    const Mapping* dev = nullptr;               // der angeschlossene Controller; steht fest, bevor MIDI und HID laufen
+    const Mapping* dev = nullptr;               // der angeschlossene Controller; wechselt nur unter dev_m und ohne offene Verbindung
+    std::mutex dev_m;
     Control ctl(pl);
     JogOut jogs(pl);
     Handshake hs([](const uint8_t* m, int n) { if (n == 3) ddj_midi(m[0], m[1], m[2]); else ddj_sysex(m, n); });
     FxScreen fxs([&](const uint8_t* m, int n) { if (!dry) ddj_sysex(m, n); });
     Leds leds([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
     JogInfo info([&](uint8_t a, uint8_t b, uint8_t c) { if (!dry) ddj_midi(a, b, c); });
-    auto use = [&](const Mapping& m) { dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); info.reset(); jogs.use(m.model); hs.use(m.model); fxs.use(m.model); };
+    auto use = [&](const Mapping& m) { std::lock_guard<std::mutex> l(dev_m); dev = &m; ctl.use(&m); leds.use(m.lamps, m.scale); info.reset(); jogs.use(m.model); hs.use(m.model); fxs.use(m.model); };
     auto lacks = [&](const Mapping& m) {
         if (std::string s = m.needed(); !s.empty()) say(m.name + ": the controller file still needs " + s);
         if (std::string s = m.missing(); !s.empty()) say(m.name + " runs without: " + s);
@@ -207,8 +244,49 @@ int main()
     std::mutex sim_m;
     std::atomic<long> reports{0}, jog_err{0};
     std::atomic<bool> jog_reset{false};
-    std::mutex err_m;
-    std::string last_err;                       // warum noch kein Ton kommt, für das Startfenster
+    std::atomic<bool> plugged{true};            // nur ohne DDJ: Tests ziehen den Controller ab
+    auto find = [&](std::string& err) {
+        const Mapping* found = nullptr;                 // passen mehrere, zählt der genauere Name
+        std::string names;
+        for (auto& m : maps) {
+            names += (names.empty() ? "" : ", ") + m.name;
+            if (ddj_present(m.midi) && (!found || m.midi.size() > found->midi.size())) found = &m;
+        }
+        if (!found) err = maps.empty() ? "No usable controller file, see data\\player.log" : names + " not found";
+        return found;
+    };
+    LinkIo io;
+    io.say = say;
+    io.blocks = [] { return (long)g_asio.blocks; };
+    io.lost = [] { return ddj_lost(); };
+    io.present = [&] { return dry ? plugged.load() : dev && ddj_present(dev->midi); };
+    io.reset = [&] { return !dry && asio_reset_wanted(); };
+    io.connect = [&](std::string& err) {
+        if (dry) { if (!plugged) err = "Controller not found"; else if (dev) use(*dev); return plugged.load(); }
+        const Mapping* m = find(err);
+        if (!m) return false;
+        use(*m);
+        DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* x, int n) { if (dev->unlock) hs.sysex(x, n); }, [&](const uint8_t* x, int n, double t) { ctl.hid(x, n, t); }};
+        const bool hid = m->jog_hid || m->jog_displays;
+        if (!ddj_open({m->name, m->midi, hid ? m->vid : 0, m->pid}, h, err)) return false;
+        say(m->name + " connected (" + m->file + ")");
+        lacks(*m);
+        return true;
+    };
+    io.disconnect = [&] { pl.ddj_ok = false; if (!dry) ddj_close(); std::lock_guard<std::mutex> l(sim_m); ctl.release(); };
+    io.sound_on = [&](std::string& err) {
+        if (dry) return true;
+        float rate = 0;
+        int blk = 0;
+        char name[80] = "";
+        if (int e = asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = e == -1 ? dev->audio + " ASIO driver not found" : "The driver of the " + dev->name + " does not start";
+        else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
+        else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
+        else say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames");
+        return err.empty();
+    };
+    io.sound_off = [&] { if (!dry) asio_close(); };
+    Link link(io);
 
     ServerHooks sh;
     sh.state = [&] { return pl.state_json(now_s()); };
@@ -225,8 +303,7 @@ int main()
             snprintf(b, sizeof b, "{\"ddj\":%s,\"blocks\":%ld,\"late\":%ld,\"over\":%ld,\"load\":%.4f,\"load_max\":%.4f,\"gap_max\":%.4f,\"reports\":%ld,\"jog_err\":%ld,\"master\":%.3f,\"playing\":%d}", pl.ddj_ok ? "true" : "false", g_asio.blocks, g_asio.late,
                      g_asio.over, g_asio.load, g_asio.load_max, g_asio.gap_max, reports.load(), jog_err.load(), pl.mix.met.master[0].load(), [&] { int n = 0; for (int i = 0; i < 4; i++) n += pl.deck[i]->playing; return n; }());
             r.body = b;
-            std::lock_guard<std::mutex> l(err_m);
-            r.body.insert(r.body.size() - 1, ",\"version\":" + jstr(PLAYER_VERSION) + ",\"error\":" + jstr(last_err));
+            r.body.insert(r.body.size() - 1, ",\"version\":" + jstr(PLAYER_VERSION) + ",\"sound\":" + (link.ok() ? "true" : "false") + ",\"error\":" + jstr(link.message(now_s())));
         } else r.code = 404;
         if (r.body.empty() && r.code == 200) { r.code = 404; r.type = "text/plain"; r.body = "not found"; }
         return r;
@@ -236,16 +313,22 @@ int main()
         if (p == "/lib") {
             std::string k = json_field(b, "kind");
             int v = atoi(json_field(b, "val").c_str());
+            const uint32_t id = (uint32_t)strtoul(json_field(b, "id").c_str(), nullptr, 10);
             if (k == "turn") pl.browse_key(Browse::TURN, v);
-            else if (k == "load") pl.browse_key(Browse::PRESS, clampv(v, 1, 4));
-            else if (k == "back") pl.browse_key(Browse::BACK, 0);
-            else if (k == "view") pl.browse_key(Browse::VIEW, 0);
+            else if (k == "tap" || k == "open") pl.screen_tap(v, id, k == "open");
+            else if (k == "load" && id) pl.screen_load(id, clampv(v, 1, 4));
+            else if (k == "back") pl.screen_key(Browse::BACK, 0);
+            else if (k == "view") pl.screen_key(Browse::VIEW, 0);
         } else if (p == "/ui") {
             std::string o = json_field(b, "open");
-            if (!o.empty()) pl.settings.show(o == "true", now);
-            for (const char* k : {"look", "theme", "farbe", "wave", "phase", "phase2", "ms", "view"}) { std::string v = json_field(b, k); if (!v.empty()) pl.settings.set(k, v, now); }
+            if (!o.empty()) pl.show_settings(o == "true");
+            if (std::string w = json_field(b, "screen"); !w.empty()) pl.settings.screen(w);
+            if (int z = atoi(json_field(b, "zoomstep").c_str())) pl.settings.zoom_step(z);
+            for (auto& k : Settings::keys()) { std::string v = json_field(b, k); if (!v.empty()) pl.settings.set(k, v, now); }
         } else if (p == "/quit") g_quit = true;
         else if (p == "/sim" && dry) {          // Tests ohne DDJ: Nachrichten einspeisen, als kämen sie vom Gerät
+            if (std::string c = json_field(b, "controller"); !c.empty()) plugged = c == "in";
+            if (!link.linked()) return;
             std::lock_guard<std::mutex> l(sim_m);
             Bytes m = unhex(json_field(b, "midi")), h = unhex(json_field(b, "hid"));
             for (size_t i = 0; i + 2 < m.size(); i += 3) ctl.midi(m[i], m[i + 1], m[i + 2]);
@@ -258,95 +341,108 @@ int main()
     std::thread jog([&] {
         FILE* f = joglog.empty() ? nullptr : _wfopen(upath(joglog).c_str(), L"wb");
         double pace = now_s();
+        int bad = 0;                            // Fehler hintereinander
         while (!g_quit) {
             Report r;
-            if (!ready() || !dev || !dev->jog_displays) { Sleep(20); jogs.reset(); continue; }
-            if (jog_reset.exchange(false)) jogs.reset();
-            if (!jogs.next(now_s(), r)) { Sleep(1); continue; }
+            bool any = false;
+            {
+                std::lock_guard<std::mutex> l(dev_m);
+                const bool on = ready() && dev && dev->jog_displays;
+                if (!on || jog_reset.exchange(false)) jogs.reset();
+                any = on && jogs.next(now_s(), r);
+            }
+            if (!any) { Sleep(ready() ? 1 : 20); continue; }
             if (dry) {
                 if (f) { double t = now_s(); fwrite(&t, 8, 1, f); fwrite(r.data(), 1, r.size(), f); fflush(f); }
                 pace += 0.001;
                 double w = pace - now_s();
                 if (w > 0.002) Sleep((DWORD)(w * 1000)); else if (w < -0.05) pace = now_s();
-            } else if (!ddj_report(r)) { jog_err++; Sleep(5); }
+            } else if (ddj_report(r)) bad = 0;
+            else {
+                jog_err++;
+                if (++bad == 200) say("The jog displays do not answer");
+                Sleep(bad < 200 ? 5 : 1000);     // nicht endlos dagegen anschreiben
+            }
             reports++;
         }
         if (f) fclose(f);
     });
-    std::thread sim;
-    if (dry) {
-        pl.ddj_ok = true;
-        sim = std::thread([&] {                 // Audio in Echtzeit rechnen, aber nirgends ausgeben
-            static float buf[256 * 4];
-            double t = now_s(), per = 256 / g_rate;
-            while (!g_quit) {
-                double a = now_s();
-                render(buf, 4, 256);
+    // Holt der Treiber keinen Ton mehr ab (Controller weg), laufen die Decks still weiter: nach dem Einstecken stimmt die Stelle.
+    // Ohne DDJ rechnet derselbe Faden immer, in Echtzeit und ohne Ausgabe.
+    std::thread clock([&] {
+        static float buf[256 * 4];
+        double t = now_s();
+        const double per = 256 / g_rate;
+        while (!g_quit) {
+            double a = now_s();
+            if (!dry && a - g_asio_t < 0.25) { Sleep(50); t = now_s(); continue; }
+            { std::lock_guard<std::mutex> l(g_render); render_now(buf, 256); }
+            if (dry && plugged && link.sound()) {
                 double u = now_s() - a;
                 g_asio.blocks++;
                 g_asio.load += (u / per - g_asio.load) * 0.01;
                 if (u / per > g_asio.load_max) g_asio.load_max = u / per;
                 if (u > per) g_asio.over++;
-                t += per;
-                double w = t - now_s();
-                if (w > 0) Sleep((DWORD)(w * 1000)); else if (w < -0.2) t = now_s();
             }
-        });
-    }
+            t += per;
+            double w = t - now_s();
+            if (w > 0) Sleep((DWORD)(w * 1000)); else if (w < -0.2) t = now_s();
+        }
+    });
+    // Öffnen und Schließen kann dauern oder hängen: eigener Faden, damit Bedienung und Screens weiterlaufen. Auch der Treiber läuft nur hier
+    std::atomic<bool> link_done{false};
+    std::thread linker([&] {
+        while (!g_quit) {
+            link.tick(now_s());
+            pl.ddj_ok = link.linked();
+            for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);      // manche ASIO-Treiber brauchen das
+            Sleep(20);
+        }
+        link.close();
+        link_done = true;
+    });
 
-    bool audio = false, had_lock = false;
-    double next_try = 0, next_log = now_s() + 30, next_stick = 0;
+    // Der Stick: eigener Faden, denn ein sterbender Stick kann jeden Zugriff lange aufhalten
+    std::atomic<bool> stick_done{false};
+    std::thread sticks([&] {
+        SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);       // keine Windows-Fenster wegen leerer Kartenleser
+        std::string on, mark;
+        int miss = 0;
+        while (!g_quit) {
+            int pause = 1000;
+            try {
+                if (!on.empty()) {
+                    const std::string m = stick_mark(on);
+                    if (m == mark) miss = 0;
+                    else if (++miss < 2) pause = 300;                   // ein Wackler ist noch kein Abziehen
+                    else {
+                        say(m.empty() ? "USB stick " + on + " removed" : "USB stick " + on + " has changed, reading it again");
+                        pl.close_stick(m.empty());
+                        on.clear();
+                    }
+                }
+                if (on.empty()) {
+                    const std::string s = stick.empty() ? find_stick() : stick, id = stick_id(s), m = stick_mark(s);
+                    if (pl.open_stick(id.empty() ? "" : s, id)) { on = s; mark = m; miss = 0; say("USB stick " + s + " " + std::to_string(pl.tracks()) + " Tracks"); }
+                }
+            } catch (const std::exception& e) { say(std::string("USB stick: ") + e.what()); }
+            for (int i = 0; i < pause && !g_quit; i += 50) Sleep(50);
+        }
+        stick_done = true;
+    });
+
+    bool had_lock = false;
+    double next_log = now_s() + 30;
     long l_late = 0, l_over = 0;
-    long seen_blocks = 0;
-    double seen_t = 0;
     while (!g_quit) {
         double now = now_s();
-        if (now >= next_stick && pl.lib.tracks().empty()) {
-            next_stick = now + 2;
-            std::string s = stick.empty() ? find_stick() : stick;
-            if (pl.open_stick(s)) say("USB stick " + s + " " + std::to_string(pl.lib.tracks().size()) + " Tracks");
-        }
-        // Bleibt der Treiber stehen (umgestellt, umgesteckt, zurückgesetzt), kommt kein Aufruf mehr: neu öffnen statt stumm bleiben
-        if (audio) {
-            if (g_asio.blocks != seen_blocks) { seen_blocks = g_asio.blocks; seen_t = now; }
-            else if (now - seen_t > 2) { say("Audio stopped, the driver sends no more blocks. Opening it again"); asio_close(); audio = false; next_try = now + 0.5; }
-        }
-        if (!dry && !audio && now >= next_try) {
-            next_try = now + 3;
-            std::string err;
-            DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* m, int n) { if (dev->unlock) hs.sysex(m, n); }, [&](const uint8_t* r, int n, double t) { ctl.hid(r, n, t); }};
-            float rate = 0;
-            int blk = 0;
-            if (!pl.ddj_ok) {
-                const Mapping* found = nullptr;                 // passen mehrere, zählt der genauere Name
-                std::string names;
-                for (auto& m : maps) {
-                    names += (names.empty() ? "" : ", ") + m.name;
-                    if (ddj_present(m.midi) && (!found || m.midi.size() > found->midi.size())) found = &m;
-                }
-                if (!found) err = maps.empty() ? "No usable controller file, see data\\player.log" : names + " not found";
-                else {
-                    use(*found);
-                    const bool hid = found->jog_hid || found->jog_displays;
-                    if (ddj_open({found->name, found->midi, hid ? found->vid : 0, found->pid}, h, err)) { pl.ddj_ok = true; hs.reset(); say(found->name + " connected (" + found->file + ")"); lacks(*found); }
-                }
-            }
-            if (pl.ddj_ok) {
-                char name[80] = "";
-                if (asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = dev->audio + " ASIO driver not found";
-                else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
-                else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
-                else { audio = true; seen_t = now_s(); say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
-            }
-            { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
-            if (!err.empty() && err != last_err) say(err);
-            { std::lock_guard<std::mutex> l(err_m); last_err = err; }
-        }
-        if (pl.ddj_ok && !dry) {
-            if (dev->unlock) hs.tick(now);
-            if (ready() && !had_lock) { had_lock = true; leds.reset(); info.reset(); if (dev->unlock) say("Jog displays unlocked"); }
-        }
+        pl.alert("controller", link.message(now));
+        std::unique_lock<std::mutex> dl_dev(dev_m);
+        if (pl.ddj_ok && !dry && dev->unlock) hs.tick(now);
+        if (!ready()) had_lock = false;
+        else if (!had_lock && dev && !dry) { had_lock = true; leds.reset(); info.reset(); if (dev->unlock) say("Jog displays unlocked"); }
         if (static std::string via; dev && dev->jog_hid && dev->model == Model::FLX10 && via != ctl.wheels()) { via = ctl.wheels(); say("Jog wheels come over " + via); }
+        dl_dev.unlock();
         pl.tick(now);
         DeckLeds dl[DECKS + 2];                 // die letzten beiden: das links und das rechts gewählte Deck
         for (int i = 0; i < 4; i++) {
@@ -359,6 +455,7 @@ int main()
             for (int h = 0; h < 8; h++) dl[i].pad[h] = k.loaded && k.hot[h] >= 0 ? v.color[h] : 0;
         }
         for (int s = 0; s < 2; s++) dl[DECKS + s] = dl[pl.layer(s)];
+        dl_dev.lock();
         if (ready()) {
             FxLeds fl;
             fl.on = pl.fx.is_on(); fl.autobpm = pl.fx.manual() == 0;
@@ -367,6 +464,7 @@ int main()
             if (dev && dev->jog_info) for (int i = 0; i < DECKS; i++) info.update(now, i, JogOut::live(pl, i, pl.view(i)), dl[i].master_tempo);
             if (dev && dev->fx_display) fxs.update(now, pl.fx.name(), pl.fx.value(), pl.fx_bpm(now));
         }
+        dl_dev.unlock();
         if (now >= next_log) {                  // Aussetzer sofort sichtbar machen, sonst alle 5 Minuten ein Lebenszeichen
             bool bad = g_asio.late != l_late || g_asio.over != l_over;
             static int quiet = 0;
@@ -378,14 +476,16 @@ int main()
             l_late = g_asio.late; l_over = g_asio.over;
             next_log = now + 30;
         }
-        for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);      // manche ASIO-Treiber brauchen das
         Sleep(20);
     }
     say("Player stopped");
-    if (audio) asio_close();
-    if (sim.joinable()) sim.join();
+    pl.settings.tick(now_s() + 9);              // was gerade erst verstellt wurde, noch sichern
+    for (int i = 0; i < 250 && !link_done; i++) Sleep(10);      // hängt der Treiber, nicht darauf warten
+    if (link_done) linker.join(); else linker.detach();
+    for (int i = 0; i < 100 && !stick_done; i++) Sleep(10);
+    if (stick_done) sticks.join(); else sticks.detach();
+    clock.join();
     jog.join();
-    if (!dry && pl.ddj_ok) ddj_close();
     if (log) fclose(log);
     fflush(stdout);
     TerminateProcess(GetCurrentProcess(), 0);   // die Verbindungen der Monitore laufen noch; alles Wichtige ist zu

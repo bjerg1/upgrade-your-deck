@@ -60,10 +60,10 @@ void JogOut::queue(int d, const DeckView& v, double now)
     if (!flx) add(x.q, jog::grid(n, a.beats));
     add(x.q, hot_reports(k, n, v, m_));
     add(x.q, jog::marks(n, (uint32_t)(k.dur * 1000), m_));
-    add(x.q, jog::cover(n, p_.lib.cover(v.info, false), m_));
+    add(x.q, jog::cover(n, *v.art[0], m_));
     if (!flx) add(x.late, jog::wave(n, a.pwv4));
     else {
-        add(x.q, jog::big_cover(n, p_.lib.cover(v.info, true)));
+        add(x.q, jog::big_cover(n, *v.art[1]));
         // Ohne .2EX (ältere Analyse) die Waveform des DDJ-1000: denselben Bericht schickt rekordbox leer an den FLX10. Ob er sie zeigt, ist nicht geprüft
         add(x.late, a.pwv6.empty() ? jog::wave(n, a.pwv4, m_) : jog::overview(n, a.pwv6));
         add(x.late, jog::grid(n, a.beats, m_));

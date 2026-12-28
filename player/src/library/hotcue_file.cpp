@@ -1,4 +1,10 @@
 #include "hotcue_file.h"
+#include <cstdio>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <cstring>
 
 static uint32_t be32(const Bytes& b, size_t o) { return (uint32_t)b[o] << 24 | b[o + 1] << 16 | b[o + 2] << 8 | b[o + 3]; }
@@ -71,7 +77,19 @@ Bytes with_hot_cue(const Bytes& raw, bool ext, const FileCue& c)
 
 static bool store(const std::string& file, const Bytes& b)
 {
-    { std::ofstream f(upath(file), std::ios::binary); f.write((const char*)b.data(), b.size()); f.close(); if (!f) return false; }
+#ifdef _WIN32
+    FILE* f = _wfopen(upath(file).c_str(), L"wb");
+#else
+    FILE* f = fopen(file.c_str(), "wb");
+#endif
+    if (!f) return false;
+    bool ok = fwrite(b.data(), 1, b.size(), f) == b.size() && !fflush(f);
+#ifdef _WIN32
+    ok = ok && !_commit(_fileno(f));            // bis auf den Stick, nicht nur in den Zwischenspeicher: er kann gleich abgezogen werden
+#else
+    ok = ok && !fsync(fileno(f));
+#endif
+    if (fclose(f) || !ok) return false;
     return slurp(upath(file)) == b;             // zurücklesen
 }
 

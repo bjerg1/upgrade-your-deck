@@ -10,6 +10,10 @@ public:
     explicit Browse(const Library& l) : lib_(l) {}
     void reset();                                           // nach Stickwechsel
     void key(Key k, int val, double now);                   // val: Schritte bzw. Deck 1..4
+    // Maus und Touch: genau die angetippte Zeile, gezählt ab 0. Die Liste bleibt dabei stehen. id: Track, der dort zu sehen war, 0 = egal
+    void tap(int no, uint32_t id, double now);
+    void load(uint32_t id, int deck, double now);           // dieser Track aus der offenen Playlist, wo die Markierung auch steht
+    void close() { if (until_) { until_ = 0; menu_ = false; seq_++; } }
     void tick(double now);                                  // Zeitablauf und Meldungen
     bool open(double now) const { return now < until_; }
     const Node* list() const { return list_; }              // offene Playlist

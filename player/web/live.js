@@ -4,7 +4,7 @@
 // ============================================================================
 const DECK = new URLSearchParams(location.search).get('deck'), SIDE = DECK === '2' ? 1 : 0, GETEILT = { solo: 'duo', dual: 'quad' };
 document.body.classList.add('live');
-let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, zoomSeen, shape = '';
+let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, shape = '';
 const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null, nach: 0, ldTitel: '' }));
 const post = (url, o) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
 // Track-Daten: die letzten 8 bleiben im Speicher, damit der Wechsel zwischen den Decks sofort geht
@@ -26,7 +26,7 @@ const miniOf = id => again => { if (!id) return null; if (!MINI.has(id)) { MINI.
 
 // Positions-Nachführung. Der Player meldet die Position rund 60 Mal pro Sekunde. Die Anzeige läuft LAG Sekunden hinterher:
 // so liegt fast immer schon der nächste Messwert vor, und beim Anhalten oder bei CUE muss nichts geschätzt und wieder zurückgenommen werden.
-const LAG = .04, STILL = .03;      // STILL: kommt so lange kein neuer Wert, steht das Deck
+const LAG = .04, LAG_S = .012, STILL = .03;      // LAG_S: mit der Hand am Teller, da zählt jede Millisekunde. STILL: kommt so lange kein neuer Wert, steht das Deck
 function sample(tr, t, x, r, LP) {
   const b = tr.b || (tr.b = []), l = b[b.length - 1]; if (!l) { b.push([t, x]); return; }
   const dt = t - l[0]; if (dt <= 0) { l[1] = x; return; }
@@ -36,16 +36,16 @@ function sample(tr, t, x, r, LP) {
   b.push([t, x]); if (b.length > 6) b.shift();
 }
 // now und last in der Uhr des Players (s); last = Zeitpunkt ihrer letzten Ablesung
-function follow(tr, now, last, r, LP) {
+function follow(tr, now, last, r, LP, scr) {
   const b = tr.b, n = b ? b.length : 0; if (!n) { tr.run = false; return tr.p = 0; }
-  const e = b[n - 1], f = b[0], T = now - LAG, fresh = last - e[0] < STILL, v = n > 1 ? (e[1] - f[1]) / (e[0] - f[0]) : 0, run = tr.run = fresh && n > 3 && Math.abs(v / r - 1) < .25;
+  const e = b[n - 1], f = b[0], T = now - (scr ? LAG_S : LAG), fresh = last - e[0] < STILL, v = n > 1 ? (e[1] - f[1]) / (e[0] - f[0]) : 0, run = tr.run = !scr && fresh && n > 3 && Math.abs(v / r - 1) < .25;
   const L = LP ? LP[1] - LP[0] : 0, inL = L > 0 && e[1] >= LP[0] - .05 && e[1] < LP[1] + .05, wrap = x => inL && x >= LP[1] ? LP[0] + (x - LP[0]) % L : x; let x;
   if (run) { let m = 0; for (const q of b) m += q[1] - r * q[0]; x = m / n + r * Math.min(T, now - last < .06 ? e[0] + .012 : e[0] + .3); }
-  else if (T >= e[0]) x = e[1] + (fresh ? v * Math.min(.02, T - e[0]) : 0);
+  else if (T >= e[0]) x = e[1] + (fresh ? (scr && n > 1 ? (e[1] - b[n - 2][1]) / (e[0] - b[n - 2][0]) : v) * Math.min(.02, T - e[0]) : 0);
   else { let i = n - 1; while (i > 0 && b[i - 1][0] > T) i--; x = i ? b[i - 1][1] + (b[i][1] - b[i - 1][1]) * (T - b[i - 1][0]) / (b[i][0] - b[i - 1][0]) : f[1]; }
   const dt = tr.t === undefined ? 0 : clamp(0, .1, now - tr.t); tr.t = now; x = wrap(x);
   let p = !Number.isFinite(tr.p) || tr.jump ? x : wrap(tr.p + (run ? dt * r : 0)), d = x - p; if (inL && Math.abs(d) > L / 2) d -= Math.sign(d) * L; tr.jump = false;
-  p = Math.abs(d) > .08 ? x : wrap(p + d * (run ? .03 + .09 * Math.min(1, Math.abs(d) / .015) : .5)); return tr.p = !run && Math.abs(x - p) < .0005 ? x : p;
+  p = Math.abs(d) > .08 ? x : wrap(p + d * (run ? .03 + .09 * Math.min(1, Math.abs(d) / .015) : scr ? .9 : .5)); return tr.p = !run && Math.abs(x - p) < .0005 ? x : p;
 }
 // Loop-Länge aus dem Beatgrid; nur glatte Längen bekommen eine Zahl
 function loopText(v, LP) {
@@ -72,15 +72,23 @@ function take(st) {
     if (p.track && p.track === d.track && d.hot && (k.v !== p.hv || p.hk !== d.hot.join('|'))) { p.hk = d.hot.join('|'); k.v = p.hv = ownCues(k.v, d.hot); }
     if (!(d.track > 0)) { p.loading = 0; if (p.track) { p.track = 0; k.v = NT; } }
   }
-  const z = st.zoom || 0; if (zoomSeen !== undefined && z !== zoomSeen) zoomStep(zoomSeen - z); zoomSeen = z;      // SHIFT+BROWSE am DDJ: rechts = hinein
+  strip(st.alerts || []);
+  zoom = ZOOMS[st.zoom ?? 3]; elapsed = st.zeit === 'lauf';      // gelten für alle Fenster
   if (st.master >= 0 && st.master < 4) MASTER = st.master;
   const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = DECK === 'both' && GETEILT[v] || v; setOpen = !!open; si = r || 0; paint(); }
   const ly = (st.layer || [1, 2]).map(x => x - 1), b = st.browse || {}; act = ly[SIDE]; acts = view === 'solo' || view === 'dual' ? [act] : ly; if (lib && !b.open) ziel = null; lib = !!b.open;
   const sh = [view, act, acts, MASTER, lib, setOpen, SRC.decks()].join('|'); if (neu || sh !== shape) { shape = sh; advance(performance.now()); build(); }
   if (lib && b.seq !== libSeq && !libBusy) { libBusy = true; fetch('/browse').then(r => r.json()).then(x => { libData = x; libSeq = b.seq; if (lib) drawLib(); }).catch(() => {}).finally(() => { libBusy = false; }); }
 }
+// Streifen über die ganze Breite: was abgezogen ist oder nicht geht. Er bleibt, bis es behoben ist, auch wenn ein Track geladen ist
+let alertSeen = '';
+function strip(list) {
+  const key = JSON.stringify(list); if (key === alertSeen) return; alertSeen = key;
+  const el = $('#alert'); el.hidden = !list.length; el.className = list.some(a => a.what !== 'stick') ? 'bad' : ''; el.innerHTML = list.map(a => `<span>${esc(a.text)}</span>`).join('');
+  AL = list.length ? 46 : 0; fit(); if (lib) drawLib();
+}
 function message(k, p) {
-  const d = p.d, ld = p.ld; if (!online) return { text: 'Player is not running', grey: true }; if (!ST.connected) return { text: ST.error || 'Starting …', grey: true };
+  const d = p.d, ld = p.ld; if (!online) return { text: 'Player is not running', grey: true }; if (!ST.connected && k.v === NT && !ld && !d.playing) return { text: ST.error || 'Starting …', grey: true };      // ein geladener Track bleibt sichtbar, auch wenn der Stick weg ist
   if (ST.error && k.v === NT && !ld && !d.playing) return { text: ST.error, grey: true };      // z. B. DDJ nicht gefunden
   if (ld && ld.err) return { text: ld.err, sub: ld.title }; if (ld) return { text: d.playing && !(d.track > 0) ? 'Analyzing waveform …' : 'Loading track …', sub: ld.title }; if (k.v === NT && (p.loading || !d.playing && performance.now() < p.nach)) return { text: 'Loading track …', sub: d.title || p.ldTitel }; if (p.loading && !k.v.W) return { text: 'Loading track …', sub: d.title };
   if (k.v.W) return null; return k.v !== NT ? { text: k.v.id >= 95e8 ? 'Analyzing waveform …' : 'No waveform' } : { text: d.playing ? 'No waveform' : 'No track' };
@@ -92,7 +100,7 @@ function advance(now) {
     const k = D[i], p = P[i], d = p.d, u = p.u, v = k.v; k.playing = online && !!d.playing;
     const lu = ST.decks_usb[i] || {}, lp = u ? u.loop : lu.loop && d.time > lu.loop[0] - .05 && d.time < lu.loop[1] + .1 ? lu.loop : null;      // am DDJ nicht gewähltes Deck: Bereich und Loop von zuletzt
     if (u) k.pct = u.pct; else if (d.tempo) k.pct = (d.tempo - 1) * 100; else if (k.playing && d.rate > 0) k.pct = Math.round((d.rate - 1) * 1000) / 10; else if (v === NT) k.pct = 0;
-    const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp)) || 0; k.run = p.tr.run;
+    const r = k.rate = d.tempo || (u ? 1 + u.pct / 100 : 1 + k.pct / 100), has = v !== NT || k.playing; k.dur = v.W ? v.dur : has && (u && u.dur || d.dur) || 0; k.pos = clamp(0, k.dur || 0, follow(p.tr, now / 1000 - CLK, ST.t, r, lp, d.scr)) || 0; k.run = p.tr.run;
     if (!(lp && has)) k.loop = null; else if (!k.loop || k.loop[0] !== lp[0] || k.loop[1] !== lp[1] || k.loop[3] !== v) k.loop = [lp[0], lp[1], loopText(v, lp), v];
     k.bpm = !has ? 0 : u ? u.bpm : (d.tempo && d.obpm || v.bpm) * r; k.range = lu.range || null; const ld = p.ld && !p.ld.err && v === NT; k.title = v.title || (ld ? p.ld.title : v === NT && performance.now() < p.nach ? p.ldTitel : '') || (has || p.loading ? d.title : '') || ''; k.artist = v.artist || (has && d.artist) || ''; k.msg = message(k, p);
   }
@@ -109,13 +117,15 @@ SRC = {
     const note = d.wait && !its.length ? (d.src ? d.src + ' is opening …' : 'Reading list …') : its.length ? '' : tree ? 'No entries' : 'Playlist is empty';
     return { title: menu ? 'Sources' : tree && d.title === 'PLAYLIST' ? 'USB1' : d.title || '', src: menu || d.title === src || (tree && d.title === 'PLAYLIST') ? '' : src, root: menu, count: tree ? its.length : d.count || its.length, sel: (tree ? d.tree_sel : d.sel) ?? -1, first, items: its, kind: tree ? 'dirs' : 'tracks', peek: tree ? rows : null, msg: d.msg, note };
   },
-  // Maus oder Touch: erst markieren, ein zweiter Klick auf dieselbe Zeile öffnet bzw. lädt auf das Deck dieser Seite
-  row(i) { const m = SRC.library(), n = i - m.sel; if (m.sel >= 0 && n) post('/lib', { kind: 'turn', val: n }); else if (m.kind === 'dirs' || ziel !== null || acts.length === 1) post('/lib', { kind: 'load', val: (ziel ?? act) + 1 }); },
+  // Maus oder Touch: erst markieren, ein zweiter Klick auf dieselbe Zeile öffnet bzw. lädt auf das Deck dieser Seite. Geteilt sagen die Knöpfe in der Zeile, wohin
+  row(no, id, marked) { if (!marked) post('/lib', { kind: 'tap', val: no, id }); else if (!id) post('/lib', { kind: 'open', val: no }); else if (ziel !== null || acts.length === 1) SRC.load(id, ziel ?? act); },
+  load(id, deck) { post('/lib', { kind: 'load', val: deck + 1, id }); }, time(on) { post('/ui', { zeit: on ? 'lauf' : 'rest' }); }, layouts: DECK === 'both' ? ['duo', 'quad'] : null,
   back() { post('/lib', { kind: 'back', val: 0 }); }, title(i) { ziel = lib ? null : i; post('/lib', { kind: 'view', val: 0 }); }, openSet(on) { post('/ui', { open: on }); }, put(k, v) { post('/ui', { [k]: v }); } };
-$('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (lib) post('/lib', { kind: 'turn', val: n }); else if (!setOpen) zoomStep(n); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') zoomStep(-1); else if (e.key === 'ArrowDown') zoomStep(1); });
+$('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (lib) post('/lib', { kind: 'turn', val: n }); else if (!setOpen) post('/ui', { zoomstep: n }); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') post('/ui', { zoomstep: -1 }); else if (e.key === 'ArrowDown') post('/ui', { zoomstep: 1 }); });
 function tick(now) { advance(now); render(); requestAnimationFrame(tick); }
 paint(); D.forEach(k => { k.msg = { text: 'Starting …', grey: true }; }); build();
-const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; };
+const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; strip([{ what: 'player', text: 'The player is not running. Start it again.' }]); };
 requestAnimationFrame(tick);
+post('/ui', { screen: DECK || '1' });
 fetch('/status').then(r => r.json()).then(s => { VERSION = s.version || ''; }).catch(() => {});

@@ -12,7 +12,7 @@ struct Audio {
     double sr = 44100;
     std::atomic<int64_t> ready{0};      // so viele Frames sind fertig
     std::atomic<bool> done{false}, stop{false};
-    std::string err;
+    bool cut = false;                   // vor dem Ende abgebrochen, z. B. Stick gezogen; gilt, sobald done
     ~Audio() { free(pcm); }
 };
 // Kopf lesen und Platz anlegen; seconds = Länge laut Datenbank (0 = unbekannt). nullptr und err bei Fehler.

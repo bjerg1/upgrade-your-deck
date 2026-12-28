@@ -1,4 +1,5 @@
 #include "server.h"
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -41,7 +42,7 @@ static bool put(Sock s, const std::string& d)
     return true;
 }
 
-static void serve(Sock s, std::shared_ptr<ServerHooks> h, std::string web)
+static void answer(Sock s, std::shared_ptr<ServerHooks> h, const std::string& web, int port)
 {
     std::string rq;
     char buf[4096];
@@ -56,9 +57,15 @@ static void serve(Sock s, std::shared_ptr<ServerHooks> h, std::string web)
     size_t cl = low.find("content-length:"), len = cl == std::string::npos ? 0 : std::min<size_t>(1 << 20, strtoul(low.c_str() + cl + 15, nullptr, 10));
     // Nur Anfragen an diesen Rechner und von der eigenen Seite, damit keine fremde Webseite das Deck bedient
     size_t ho = low.find("\r\nhost:"), og = low.find("\r\norigin:");
-    auto val = [&](size_t p, int skip) { size_t a = low.find_first_not_of(' ', p + skip), e = low.find("\r\n", a); return low.substr(a, e == std::string::npos ? e : e - a); };
+    auto val = [&](size_t p, int skip) {
+        const size_t e = low.find("\r\n", p + skip);
+        std::string v = low.substr(p + skip, e == std::string::npos ? e : e - p - skip);
+        while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) v.pop_back();
+        return v.erase(0, std::min(v.size(), v.find_first_not_of(" \t")));      // die Zeile darf auch leer sein
+    };
     std::string host = ho == std::string::npos ? "" : val(ho, 7), org = og == std::string::npos ? "" : val(og, 9);
-    bool ok = host.rfind("127.0.0.1", 0) == 0 || host.rfind("localhost", 0) == 0;
+    const std::string at = ":" + std::to_string(port);
+    bool ok = host == "127.0.0.1" + at || host == "localhost" + at;       // ganz genau: localhost.example.com gehört jemand anderem
     if (!org.empty() && org != "http://" + host) ok = false;
     while (rq.size() < he + 4 + len) { int n = (int)recv(s, buf, sizeof buf, 0); if (n <= 0) break; rq.append(buf, n); }
     std::string body = rq.substr(he + 4), meth = rq.substr(0, rq.find(' '));
@@ -93,6 +100,14 @@ static void serve(Sock s, std::shared_ptr<ServerHooks> h, std::string web)
     CLOSE(s);
 }
 
+static std::atomic<int> g_open{0};
+static void serve(Sock s, std::shared_ptr<ServerHooks> h, std::string web, int port)
+{
+    // Eine kaputte Anfrage darf nie den ganzen Player beenden
+    try { answer(s, std::move(h), web, port); } catch (const std::exception& e) { fprintf(stderr, "[server] %s\n", e.what()); CLOSE(s); } catch (...) { CLOSE(s); }
+    g_open--;
+}
+
 bool server_start(int port, const std::string& web, ServerHooks hooks)
 {
 #ifdef _WIN32
@@ -112,13 +127,15 @@ bool server_start(int port, const std::string& web, ServerHooks hooks)
 #endif
     if (bind(l, (sockaddr*)&a, sizeof a) || listen(l, 32)) { CLOSE(l); return false; }
     auto h = std::make_shared<ServerHooks>(std::move(hooks));
-    std::thread([l, h, web] {
+    std::thread([l, h, web, port] {
         for (;;) {
             Sock s = accept(l, nullptr, nullptr);
             if (s == INVALID_SOCKET) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); continue; }
             int on = 1;
             setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (char*)&on, sizeof on);
-            std::thread(serve, s, h, web).detach();
+            if (g_open >= 200) { CLOSE(s); continue; }
+            g_open++;
+            try { std::thread(serve, s, h, web, port).detach(); } catch (...) { g_open--; CLOSE(s); }
         }
     }).detach();
     return true;

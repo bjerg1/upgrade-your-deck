@@ -1,6 +1,7 @@
 // Automatische Prüfungen ohne DDJ. Aufruf: pruefen kern | jog MITSCHNITTE STICK | stick ORDNER [TEIL VON | TITEL]
 // MITSCHNITTE = Ordner mit *.bin aus tests/mitschnitt.py. Mitschnitte und Musik gehören nicht ins Repo.
 #include "app/hotcues.h"
+#include "app/link.h"
 #include "library/hotcue_file.h"
 #include "../src/ddj/leds.h"
 #include <map>
@@ -55,17 +56,18 @@ static std::shared_ptr<Audio> kicks(double sec, double sr)       // kurze Schlä
 struct Rig {                                    // Deck mit künstlicher Uhr und künstlichem Teller (1000 Berichte je Sekunde)
     Deck d{FS};
     double t = 100, next = 100, frac = 0;
+    int block = 256;                            // Puffer des Treibers in Frames
     std::function<double(double)> speed = [](double) { return 0.0; };
     std::function<bool(double)> touch = [](double) { return false; };
     std::vector<float> out;
     void run(double sec)
     {
-        for (int b = 0, n = (int)(sec * FS / 256); b < n; b++) {
+        for (int b = 0, n = (int)(sec * FS / block); b < n; b++) {
             while (next <= t) { frac += speed(next) * 0.001 / JOG_TURN * JOG_TICKS; int k = (int)floor(frac); frac -= k; d.platter.push(next, k, touch(next)); next += 0.001; }
             size_t o = out.size();
-            out.resize(o + 512);
-            d.render(&out[o], 256, t);
-            t += 256 / FS;
+            out.resize(o + block * 2);
+            d.render(&out[o], block, t);
+            t += block / FS;
         }
     }
 };
@@ -91,6 +93,28 @@ static void test_core()
         char b[100];
         snprintf(b, sizeof b, "%.0f Hz, Datei %.0f, Tempo x%.3f, Störabstand", hz, sr, rate);
         check(s > 75, b, s, "dB");
+    }
+    puts("Scratch und Backspin bei jedem Puffer, den der Treiber anbietet");
+    for (int n : {64, 128, 256, 441, 512, 1024, 2048}) {
+        Rig r;                                  // Hand dreht gleichmäßig, 1000 Hz müssen ein sauberer Ton bleiben
+        r.block = n;
+        r.d.send(Deck::LOAD, 0, track(sine(1000, 12, 44100)));
+        r.d.send(Deck::PLAY);
+        r.run(3);
+        r.touch = [](double) { return true; };
+        r.speed = [](double) { return -1.0; };
+        r.run(1.5);
+        const double s = snr(r.out, r.out.size() / 2 - 40000, 32768, 1000);
+        // Backspin: anreißen, loslassen, ausrollen. Springt der Ton dabei, zeigt das der größte Schritt zwischen zwei Frames
+        r.touch = [](double t) { return t < 104.7; };
+        r.speed = [](double t) { return t < 104.7 ? -4.0 : -4.0 * exp(-(t - 104.7) * 3); };
+        const size_t from = r.out.size();
+        r.run(1);
+        double step = 0;
+        for (size_t i = from + 2; i < r.out.size(); i += 2) step = std::max(step, (double)fabs(r.out[i] - r.out[i - 2]));
+        char b[100];
+        snprintf(b, sizeof b, "Puffer %d: Störabstand beim Scratch (größter Schritt beim Backspin %.2f)", n, step);
+        check(s > 25 && step < 0.75, b, s, "dB");
     }
     {   // hohe Töne dürfen bei schnellem Vorlauf nicht als falsche Töne zurückkommen
         Rig r;
@@ -482,11 +506,37 @@ static void test_fx()
         const std::string f = (fs::temp_directory_path() / "pruefen-hotcues.txt").u8string(), song = "/Contents/Künstler/Lied – eins.mp3";
         std::error_code e;
         fs::remove(upath(f), e);
-        { HotCues h(f); h.set(song, 0, {12.3456, -1}); h.set(song, 3, {60, 64.5}); h.set(song, 7, {-1, -1}); }
+        { HotCues h(f); h.set("A", song, 0, {12.3456, -1}, {}); h.set("A", song, 3, {60, 64.5}, {1, -1}); h.set("A", song, 7, {-1, -1}, {90, 94}); }
         HotCues h(f);
-        auto* m = h.of(song);
-        check(m && m->size() == 3 && fabs(m->at(0).in - 12.3456) < 1e-4 && m->at(0).out < 0 && m->at(3).out == 64.5 && m->at(7).in < 0 && !h.of("anderes"), "eigene Hot Cues überstehen einen Neustart, auch Loops und gelöschte");
+        auto* m = h.of("A", song);
+        check(m && m->size() == 3 && fabs(m->at(0).cue.in - 12.3456) < 1e-4 && m->at(0).cue.out < 0 && m->at(3).cue.out == 64.5 && m->at(3).was.in == 1 && m->at(7).cue.in < 0 && m->at(7).was.out == 94 && !h.of("A", "anderes"), "eigene Hot Cues überstehen einen Neustart, auch Loops und gelöschte");
+        check(!h.of("B", song) && h.waiting("A") && !h.waiting("B") && h.on_load("B", song, std::array<HotCues::Cue, 8>{}.data()).empty(), "auf dem Stick eines anderen DJs gelten sie nicht, trotz gleichem Pfad");
+        std::array<HotCues::Cue, 8> st{};       // so steht es jetzt auf dem Stick
+        st[3] = {1, -1}; st[7] = {90, 94};
+        auto o = h.on_load("A", song, st.data());
+        check(o.size() == 3 && fabs(o[0].in - 12.3456) < 1e-4 && o[3].out == 64.5 && o[7].in < 0, "Stick unverändert: die eigenen gelten");
+        o = h.on_load("A", song, std::array<HotCues::Cue, 8>{}.data(), nullptr, false);
+        check(o.size() == 3 && h.of("A", song)->size() == 3, "Stick beim Lesen gezogen: nichts wird verworfen");
+        std::vector<int> lost;
+        st[0] = {12.346, -1}; st[3] = {70, -1};
+        o = h.on_load("A", song, st.data(), &lost);
+        check(o.size() == 1 && o.count(7) && lost == std::vector<int>{3} && h.of("A", song)->size() == 1, "in rekordbox geändert: der Stick gilt, gleiche sind erledigt");
+        check(HotCues(f).of("A", song)->size() == 1, "auch nach einem Neustart");
+        { std::ofstream x(upath(f), std::ios::binary); x << "1 5000.0 -1.0\t" << song << "\r\n2 6000.0 -1.0\t" << song << "\n3 -1.0 -1.0\t" << song << "\nMüll\n9 1 1\t/x\n1 1 1\t@A\n"; }
+        HotCues alt(f);
+        st = {}; st[0] = {33, -1}; st[2] = {44, -1};
+        o = alt.on_load("B", song, st.data());
+        check(o.size() == 1 && o[1].in == 6 && !alt.waiting("A") && !alt.waiting("B"), "Zeilen aus alten Versionen füllen nur leere Pads und werden nie geschrieben");
+        alt.set("B", song, 1, {-1, -1}, {});
+        check(alt.on_load("B", song, st.data()).empty() && HotCues(f).on_load("B", song, st.data()).empty(), "auf dem Pad gelöscht: auch die alte Zeile ist weg");
         fs::remove(upath(f), e);
+        check(utf8("K\xc3\xbcnstler") == "K\xc3\xbcnstler" && utf8("K\xfcnstler") == "K\xc3\xbcnstler" && utf8("\xff\xc3") == "\xc3\xbf\xc3\x83" && utf8("\xed\xa0\x80") != "\xed\xa0\x80" && utf8("\xf0\x9f\x8e\xb5") == "\xf0\x9f\x8e\xb5", "kaputte Zeichen werden lesbar");
+        bool thrown = false;
+        try { for (const char* x : {"/Contents/\xe9\xff\x80.wav", "\xed\xa0\x80", "\xf8\x88", "\xc0\xaf"}) { std::string why; fs::path p = upath(x); decode_open(p, 10, why); (void)slurp(p); } } catch (const std::exception&) { thrown = true; }
+        check(!thrown, "ein Pfad mit kaputten Zeichen wirft keine Ausnahme");
+        std::string aac;
+        decode_open(upath("/x/ein ganz normaler, etwas längerer Name.M4A"), 10, aac);
+        check(aac.rfind("AAC", 0) == 0, "die Endung der Datei wird erkannt");
     }
     {
         auto at = [](int c) { return std::pair((c - 0x81) / 2 * 7 % 12, (c - 0x81) % 2); };
@@ -986,16 +1036,77 @@ static void test_diagnose()
     check(ok, "Bericht enthält Systemnachricht, Notiz, HID und stumme Schritte");
 }
 
+// Verbindung zum Controller, mit einem erfundenen Gerät und einer erfundenen Uhr
+static void test_link()
+{
+    printf("Controller und Ton im laufenden Betrieb\n");
+    struct Dev { bool plugged = false, stuck = false, lost = false, ask = false, busy = false, late = false; int open = 0, sound = 0, opened = 0, sounds = 0; long blocks = 0; } d;
+    std::vector<std::string> log;
+    LinkIo io;
+    io.lost = [&] { return d.lost; };
+    io.present = [&] { return d.plugged; };
+    io.connect = [&](std::string& e) { if (!d.plugged) { e = "DDJ-1000 not found"; return false; } d.lost = false; d.open++; d.opened++; return true; };
+    io.disconnect = [&] { d.open--; };
+    io.sound_on = [&](std::string& e) { if (d.busy || d.late) { e = d.busy ? "in use" : "does not start"; return false; } d.sound++; d.sounds++; d.stuck = false; return true; };
+    io.sound_off = [&] { d.sound--; };
+    io.blocks = [&] { return d.blocks; };
+    io.reset = [&] { const bool a = d.ask; d.ask = false; return a; };
+    io.say = [&](const std::string& s) { log.push_back(s); };
+    Link k(io);
+    double t = 100;
+    auto run = [&](double sec) { for (double e = t + sec; t < e; t += 0.02) { if (d.sound > 0 && d.plugged && !d.stuck) d.blocks++; k.tick(t); } };
+    auto has = [&](const char* s) { return k.message(t).find(s) != std::string::npos; };
+    run(3);
+    check(!k.linked() && has("DDJ-1000 not found"), "ohne Controller: sagt, was fehlt");
+    d.plugged = true; run(2);
+    check(k.ok() && k.message(t).empty(), "eingesteckt: verbunden, Ton, keine Meldung");
+    run(60);
+    check(d.opened == 1 && d.sounds == 1, "eine Minute Betrieb: nichts wird neu geöffnet");
+    d.plugged = false; run(3.5);
+    check(!k.linked() && !k.sound() && has("Check the USB cable"), "abgezogen: Meldung nach spätestens 3,5 s");
+    const size_t lines = log.size();
+    run(600);
+    check(log.size() - lines < 3 && d.open == 0 && d.sound == 0, "zehn Minuten ab: das Protokoll läuft nicht voll");
+    d.plugged = true; run(2);
+    check(k.ok() && k.message(t).empty() && d.opened == 2 && d.sounds == 2, "wieder eingesteckt: ohne Neustart zurück");
+    d.lost = true; d.plugged = false; run(0.1);
+    check(has("Check the USB cable"), "meldet sich das Gerät selbst ab: Meldung sofort");
+    d.plugged = true; d.late = true; run(4);
+    check(k.linked() && has("The sound is starting"), "Treiber braucht nach dem Einstecken länger: Tasten schon da");
+    d.late = false; run(4);
+    check(k.ok() && k.message(t).empty(), "dann kommt auch der Ton");
+    int n = d.opened;
+    d.stuck = true; run(2.2);
+    check(has("Sound stopped"), "Treiber bleibt stehen: Meldung");
+    run(2);
+    check(k.ok() && d.opened == n + 1 && d.open == 1 && d.sound == 1, "Treiber und Tasten kommen von allein wieder");
+    run(5); n = d.opened;
+    int m = d.sounds;
+    d.ask = true; run(2);
+    check(k.ok() && d.sounds == m + 1 && d.opened == n, "Treiber bittet um Neustart (Puffer umgestellt): nur der Ton wird neu geöffnet");
+    d.ask = true; run(1);
+    check(d.sounds == m + 1, "Bitte gleich nach dem Öffnen: keine Schleife");
+    run(3); d.plugged = false; run(0.3); d.plugged = true; run(5);
+    check(k.ok() && k.message(t).empty(), "ganz kurz ab und wieder an");
+    d.busy = true; d.stuck = true; run(20);
+    check(k.linked() && !k.sound() && k.message(t) == "in use", "Ton von anderem Programm belegt: Grund steht da");
+    d.busy = false; run(4);
+    check(k.ok() && k.message(t).empty(), "frei: geht weiter");
+    k.close();
+    check(d.open == 0 && d.sound == 0, "Beenden schließt alles genau einmal");
+}
+
 int main(int c, char** v)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::string m = c > 1 ? v[1] : "kern";
-    // die Teile von "kern" gehen auch einzeln und dann nebeneinander: deck, zeit, tempo, klang
+    // die Teile von "kern" gehen auch einzeln und dann nebeneinander: deck, zeit, tempo, klang, verbindung
     if (m == "kern" || m == "deck") test_core();
     if (m == "kern" || m == "zeit") test_cpu();
     if (m == "kern" || m == "tempo") test_stretch();
     if (m == "kern" || m == "klang") test_fx();
-    if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang") ;
+    if (m == "kern" || m == "verbindung") test_link();
+    if (m == "kern" || m == "deck" || m == "zeit" || m == "tempo" || m == "klang" || m == "verbindung") ;
     else if (m == "diagnose") test_diagnose();
     else if (m == "jog" && c > 3) test_jog(v[2], v[3]);
     else if (m == "belegung" && c > 2) test_mapping(v[2]);

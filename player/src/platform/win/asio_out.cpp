@@ -19,6 +19,8 @@ static int nout, blk, opened;
 static AsioRender render_cb;
 static float *mix;
 static ASIOCallbacks cbs;
+static volatile long want_reset;
+static double last_call;            // Zeit des vorigen Blocks, 0 = gerade geöffnet
 
 static void convert(int c, int idx)
 {
@@ -48,14 +50,13 @@ AsioStat g_asio;
 // Aussetzer erkennen: kommt der Treiber viel später als erwartet, war der Ton weg
 static void asio_stat(double t, double used)
 {
-    static double last;
     double per = blk / 44100.0;
-    if (last > 0 && t - last > per * 2.5) g_asio.late++;
-    if (last > 0 && t - last > g_asio.gap_max) g_asio.gap_max = t - last;
+    if (last_call > 0 && t - last_call > per * 2.5) g_asio.late++;
+    if (last_call > 0 && t - last_call > g_asio.gap_max) g_asio.gap_max = t - last_call;
     if (used > per) g_asio.over++;
     if (used / per > g_asio.load_max) g_asio.load_max = used / per;
     g_asio.load += (used / per - g_asio.load) * 0.01;
-    last = t;
+    last_call = t;
     g_asio.blocks++;
 }
 
@@ -78,7 +79,7 @@ static ASIOTime *buffer_switch_ti(ASIOTime *t, long index, ASIOBool direct)
     return t;
 }
 
-static void rate_changed(ASIOSampleRate r) { fprintf(stderr, "[asio] sample rate changed to %.0f\n", r); }
+static void rate_changed(ASIOSampleRate r) { fprintf(stderr, "[asio] sample rate changed to %.0f\n", r); if (r != 44100.0) want_reset = 1; }
 
 static long asio_message(long sel, long value, void *m, double *opt)
 {
@@ -88,7 +89,7 @@ static long asio_message(long sel, long value, void *m, double *opt)
         return value == kAsioResetRequest || value == kAsioEngineVersion || value == kAsioResyncRequest ||
                value == kAsioLatenciesChanged || value == kAsioSupportsTimeInfo;
     case kAsioEngineVersion: return 2;
-    case kAsioResetRequest: fprintf(stderr, "[asio] driver asks for a reset\n"); return 1;
+    case kAsioResetRequest: fprintf(stderr, "[asio] driver asks for a reset\n"); want_reset = 1; return 1;
     case kAsioResyncRequest: return 1;
     case kAsioLatenciesChanged: return 1;
     case kAsioSupportsTimeInfo: return 1;
@@ -168,11 +169,11 @@ extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender r
     for (long i = 0; i < n && found < 0; i++)
         if (strstr(names[i], part)) found = (int)i;
     if (found < 0) { fprintf(stderr, "[asio] no driver matching \"%s\" (--asio-list)\n", part); return -1; }
-    if (!loadAsioDriver(names[found])) { fprintf(stderr, "[asio] cannot load %s\n", names[found]); return -1; }
+    if (!loadAsioDriver(names[found])) { fprintf(stderr, "[asio] cannot load %s\n", names[found]); return -2; }
     memset(&info, 0, sizeof(info));
     info.asioVersion = 2;
     info.sysRef = GetDesktopWindow();
-    if (ASIOInit(&info) != ASE_OK) { fprintf(stderr, "[asio] init failed: %s\n", info.errorMessage); return -1; }
+    if (ASIOInit(&info) != ASE_OK) { fprintf(stderr, "[asio] init failed: %s\n", info.errorMessage); drivers()->removeCurrentDriver(); return -2; }
     ASIOGetChannels(&nin, &noutdev);
     ASIOGetBufferSize(&mn, &mx, &pref, &gran);
     ASIOGetSampleRate(&sr);
@@ -186,7 +187,7 @@ extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender r
     if (top > noutdev || nch > MAXCH) {
         fprintf(stderr, "[asio] the driver has only %ld outputs\n", noutdev);
         ASIOExit();
-        return -1;
+        return -2;
     }
     nout = nch;
     blk = (int)pref;
@@ -202,7 +203,7 @@ extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender r
     if (ASIOCreateBuffers(bufs, nch, blk, &cbs) != ASE_OK) {
         fprintf(stderr, "[asio] cannot create buffers\n");
         ASIOExit();
-        return -1;
+        return -2;
     }
     for (int c = 0; c < nch; c++) {
         ASIOChannelInfo ci;
@@ -213,7 +214,10 @@ extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender r
         stype[c] = ci.type;
         fprintf(stderr, "[asio]   out %d: \"%s\", sample type %ld\n", (int)ci.channel + 1, ci.name, (long)ci.type);
     }
+    delete[] mix;
     mix = new float[(size_t)blk * nch];
+    want_reset = 0;
+    last_call = 0;
     render_cb = render;
     *rate = (float)sr;
     *block = blk;
@@ -221,6 +225,8 @@ extern "C" int asio_open(const char *part, const int *chs, int nch, AsioRender r
     opened = 1;
     return 0;
 }
+
+extern "C" int asio_reset_wanted(void) { return InterlockedExchange(&want_reset, 0) != 0; }
 
 extern "C" int asio_start(void)
 {

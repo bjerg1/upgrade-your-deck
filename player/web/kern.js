@@ -47,8 +47,8 @@ const NT = { id: 0, title: '', artist: '', key: '', cover: '', W: null, n: 0, du
 const D = [0, 1, 2, 3].map(i => ({ i, v: NT, title: '', artist: '', pos: 0, dur: 0, bpm: 0, pct: 0, range: null, loop: null, playing: false, msg: null }));
 let view = 'solo', act = 0, acts = [0], MASTER = 1, zoom = 4, elapsed = false, lib = false, setOpen = false, si = 0;
 let VERSION = '';      // Versionsnummer des Players, steht oben in den Einstellungen
-let SRC = {};      // Datenquelle: decks(), put(k, v), openSet(an), library(), row(i), title(i), back()
-const ZOOMS = [.5, 1, 2, 4, 8, 16, 32], zoomStep = n => { zoom = ZOOMS[clamp(0, ZOOMS.length - 1, ZOOMS.indexOf(zoom) + n)]; };
+let SRC = {};      // Datenquelle: decks(), put(k, v), openSet(an), layouts, library(), row(no, id, marked), load(id, deck), title(i), back()
+const ZOOMS = [.5, 1, 2, 4, 8, 16, 32];
 const nophase = () => S.phase === 'aus' || (view !== 'solo' && S.phase2 === 'aus');
 const partner = () => act === MASTER ? (SRC.partner ? SRC.partner() : act % 2 ? act - 1 : act + 1) : MASTER;      // Vergleichsdeck für die Phase
 const other = () => acts.length > 1 ? MASTER : partner();      // Vergleichsdeck in der Library. Geteilt: der DDJ verrät erst beim Drücken, welche Seite lädt, also zählt der Master
@@ -95,7 +95,7 @@ const parts = {
   cover: `<div class="cover"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></div>`, name: `<div class="name"><b></b><i></i></div>`,
   time: `<div class="cell"><span class="lab tl"></span><div class="time num"></div></div>`, tempo: `<div class="cell"><span class="lab">Tempo<em> %</em></span><div class="tb"><div class="mid num tempo"></div><span class="range"></span>${FLAGS}</div></div>`,
   loop: `<div class="loopbox">${LOOP}</div>`, bpm: `<div class="cell bpm num"><span class="lab"><span class="tag">Master</span>BPM</span><span class="bv"></span></div>` };
-let EL = [];
+let EL = [], AL = 0;      // AL: Höhe des Streifens mit Störungen; so viel gibt die Waveform ab, verdeckt wird nichts
 function build() {
   const s = $('#screen'), np = nophase(), two = view === 'dual', show = SRC.decks(); s.className = [two ? 'duo dual' : view, np ? 'nophase' : '', lib ? 'libopen' : ''].join(' ');
   const head = 'open" role="button" tabindex="0" aria-label="Open library"', wav = '<div class="wave"><canvas></canvas><div class="msg"></div></div>', ov = '<div class="over"><canvas></canvas></div>', no = i => `<div class="no num">${FLOW}<span>${i + 1}</span></div>`, cl = i => view === 'solo' || acts.includes(i) ? ' act' : '';
@@ -167,7 +167,7 @@ function texts(r) {
 function fit() {
   const [w, h] = view === 'solo' || view === 'dual' ? [1024, 600] : [1280, 720], st = $('#stage'), live = document.body.classList.contains('live'), nav = $('nav');
   if (!live) st.style.maxWidth = Math.max(560, Math.min(1280, (innerHeight - (nav ? nav.offsetHeight : 0) - 110) * w / h)) + 'px';
-  const k = live ? Math.min(innerWidth / w, innerHeight / h) : st.clientWidth / w; if (live) st.style.width = w * k + 'px'; st.style.height = h * k + 'px'; $('#screen').style.transform = `scale(${k})`; $('#screen').dataset.k = k;
+  const k = live ? Math.min(innerWidth / w, innerHeight / h) : st.clientWidth / w; if (live) st.style.width = w * k + 'px'; st.style.height = h * k + 'px'; const s = $('#screen'), al = $('#alert'); s.style.setProperty('--al', AL + 'px'); s.style.transform = `scale(${k})`; s.style.top = AL * k + 'px'; s.dataset.k = k; if (al) { al.style.transform = `scale(${k})`; al.style.width = w + 'px'; }
 }
 
 // ---------- Zeichnen ----------
@@ -278,15 +278,16 @@ const ICON = { usb: '<rect x="7" y="9" width="12" height="15" rx="2"/><path d="M
 const icon = n => svg(26, 26, ICON[n] || ICON.list, 2).replace('width="26" height="26"', 'width="30" height="30"');
 // Bilder bleiben im Speicher, damit beim Blättern nichts flackert
 const IMG = new Map(); function image(slot, url, cls) { const id = slot + url; let im = IMG.get(id); if (!im) { im = new Image(); im.alt = ''; im.src = url; im.onerror = () => { im.style.visibility = 'hidden'; }; IMG.set(id, im); if (IMG.size > 300) IMG.delete(IMG.keys().next().value); } if (im.isConnected) im = im.cloneNode(); im.className = cls; return im; }
-let libTop = 0;
+let libTop = 0, libTap = -1, libWas = -1;      // libTap: Nummer der zuletzt angetippten Zeile; solange sie markiert ist, bleibt die Liste stehen. libWas: Markierung davor, bis der Player den Tipp bestätigt
 function drawLib() {
   const el = $('.lib'); if (!el) return;
-  const m = SRC.library(), L = m.items, s = m.sel, N = Math.floor({ solo: 476, dual: 476, duo: 388, quad: 668 }[view] / 59), tr = m.kind === 'tracks', R = D[other()], rn = 'Deck ' + (R.i + 1), total = m.count || L.length, x = s >= 0 ? L[s] : null;
-  const abs = m.first + Math.max(0, s); libTop = clamp(0, Math.max(0, total - N), abs < libTop + 1 ? abs - 1 : abs > libTop + N - 2 ? abs - N + 2 : libTop); const a = clamp(0, Math.max(0, L.length - N), libTop - m.first);
+  const m = SRC.library(), L = m.items, s = m.sel, N = Math.floor(({ solo: 476, dual: 476, duo: 388, quad: 668 }[view] - AL) / 59), tr = m.kind === 'tracks', R = D[other()], rn = 'Deck ' + (R.i + 1), total = m.count || L.length, x = s >= 0 ? L[s] : null;
+  const abs = m.first + Math.max(0, s); tap = abs === libTap, rand = tap || (libTap >= 0 && abs === libWas) ? 0 : 1; libTop = clamp(0, Math.max(0, total - N), abs < libTop + rand ? abs - rand : abs > libTop + N - 1 - rand ? abs - N + 1 + rand : libTop); if (rand) libTap = -1; const a = clamp(0, Math.max(0, L.length - N), libTop - m.first);
   const vis = L.slice(a, a + N), on = t => t.id ? D.filter(d => d.v.id === t.id).map(d => `<span class="dk">${d.i + 1}</span>`).join('') : '';
   const rows = vis.map((x, j) => { const i = a + j, c = i === s ? ' sel' : '';
-    return tr ? `<div class="row${c}" data-n="${i}"><div class="nocov"></div><div class="t"><b>${on(x)}${esc(x.title)}</b><i>${esc(x.artist)}</i></div><canvas data-t="${i}"></canvas><div class="b num">${x.bpm ? x.bpm.toFixed(1) : ''}</div><div class="k num${fits(x.key, keyOf(R)) ? ' fit' : ''}">${esc(x.key)}</div></div>`
-      : `<div class="row dir${c}" data-n="${i}" style="padding-left:${10 + (x.level || 0) * 24}px"><div class="ic">${icon(x.icon)}</div><b>${esc(x.name)}</b><div class="b num">${esc(x.sub)}</div></div>`; }).join('');
+    const ld = tr && c && tap ? `<div class="ld">${acts.map(d => `<button type="button" data-ld="${d}" data-id="${x.id}">Load ${d + 1}</button>`).join('')}</div>` : '';
+    return tr ? `<div class="row${c}" data-n="${i}" data-no="${m.first + i}" data-id="${x.id}"><div class="nocov"></div><div class="t"><b>${on(x)}${esc(x.title)}</b><i>${esc(x.artist)}</i></div>${ld || `<canvas data-t="${i}"></canvas><div class="b num">${x.bpm ? x.bpm.toFixed(1) : ''}</div><div class="k num${fits(x.key, keyOf(R)) ? ' fit' : ''}">${esc(x.key)}</div>`}</div>`
+      : `<div class="row dir${c}" data-n="${i}" data-no="${m.first + i}" style="padding-left:${10 + (x.level || 0) * 24}px"><div class="ic">${icon(x.icon)}</div><b>${esc(x.name)}</b><div class="b num">${esc(x.sub)}</div></div>`; }).join('');
   let side = '';
   if (tr && x) {
     const bpm = R.bpm || 0, p = x.bpm && bpm ? (bpm / x.bpm - 1) * 100 : null, f = fits(x.key, keyOf(R)), known = /^\d+[AB]$/.test(x.key) && keyOf(R);
@@ -294,7 +295,7 @@ function drawLib() {
   } else if (x) side = `<h3 style="margin:0">${esc(x.name)}</h3><p>${esc(x.sub)}${typeof x.sub === 'number' ? ' Tracks' : ''}</p>${(m.peek || []).slice(0, view === 'duo' ? 5 : 8).map(t => `<div class="pk"><b>${esc(t.title)}</b><i>${esc(t.artist)}</i></div>`).join('')}`;
   const th = Math.max(6, N / Math.max(N, total) * 100), foot = view === 'solo' || view === 'dual' ? SRC.decks().map(i => D[i]).map(d => `<div class="fd${acts.includes(d.i) ? ' act' : ''}" data-i="${d.i}"><div class="n">${d.i + 1}</div><b>${esc(d.title) || '– – –'}</b><span class="p">${esc(d.v.key)}</span><span class="r"></span><u></u></div>`).join('') : '';
   el.innerHTML = `<div class="lh${m.msg ? (m.msg.kind === 'error' ? ' bad' : ' info') : ''}">${m.msg ? `<b>${esc(m.msg.text)}</b>` : `${m.root ? '' : svg(14, 22, '<path d="M11 3 3 11l8 8"/>')}${m.src ? `<i>${esc(m.src)}</i>` : ''}<b>${esc(m.title)}</b><span class="num">${tr && total ? abs + 1 + ' / ' + total : ''}</span>`}</div><div class="rows${!m.note && total > N ? ' sc' : ''}">${m.note ? `<p class="note">${esc(m.note)}</p>` : rows}${!m.note && total > N ? `<div class="sb"><u style="height:${th}%;top:${libTop / (total - N) * (100 - th)}%"></u></div>` : ''}</div><div class="side">${side}</div>${foot && `<div class="foot num">${foot}</div>`}`;
-  el.querySelectorAll('.row').forEach(r => { const i = +r.dataset.n, x = L[i]; if (tr && x.cover) r.querySelector('.nocov').replaceWith(image('r', x.cover, '')); if (tr) mini(r.querySelector('canvas'), x); r.onclick = () => SRC.row(i); });
+  el.querySelectorAll('.row').forEach(r => { const i = +r.dataset.n, x = L[i]; if (tr && x.cover) r.querySelector('.nocov').replaceWith(image('r', x.cover, '')); const cv = tr && r.querySelector('canvas'); if (cv) mini(cv, x); });
   if (tr && x) { if (x.cover) el.querySelector('.big').replaceWith(image('g', x.cover, 'big')); mini(el.querySelector('.sw canvas'), x); }
   el._f = [...el.querySelectorAll('.fd')].map(e => ({ el: e, d: D[+e.dataset.i], r: e.querySelector('.r'), u: e.querySelector('u') })); footer();
 }
@@ -306,9 +307,7 @@ function mini(cv, x) { const o = typeof x.mini === 'function' ? x.mini(() => cv.
 const val = k => k === 'view' ? view : S[k], dots = t => `<div class="dots">${[t.bg, t.acc, ...t.w.slice(0, 2)].map(c => `<i style="background:${c}"></i>`).join('')}</div>`;
 function drawSet() {
   const el = $('.set'); if (!el) return;
-  el.innerHTML = `<div class="sh"><span>Settings${VERSION ? `<small>Version ${VERSION.replace('-', ' ')}</small>` : ''}</span><button type="button" aria-label="Close">${svg(20, 20, '<path d="M3 3l14 14M17 3 3 17"/>')}</button></div><div class="srs">${SETS.map(([k, n, o], i) => `<div class="sr${i === si ? ' on' : ''}${k === 'theme' ? ' th' : ''}"><b>${n}</b><div class="sg">${o.map(([v, t]) => `<button type="button" class="${v === val(k) ? 'cur' : ''}" aria-pressed="${v === val(k)}" data-r="${i}" data-v="${v}">${k === 'theme' ? dots(TH[v]) : ''}${t}</button>`).join('')}</div>${k === 'phase' && S.phase !== 'aus' ? '<div class="pv"><canvas></canvas></div>' : ''}</div>`).join('')}</div>`;
-  el.querySelector('.sh button').onclick = () => SRC.openSet(false);
-  el.querySelectorAll('.sg button').forEach(b => b.onclick = () => { si = +b.dataset.r; SRC.put(SETS[si][0], SETS[si][2].find(x => String(x[0]) === b.dataset.v)[0]); });
+  el.innerHTML = `<div class="sh"><span>Settings${VERSION ? `<small>Version ${VERSION.replace('-', ' ')}</small>` : ''}</span><button type="button" aria-label="Close">${svg(20, 20, '<path d="M3 3l14 14M17 3 3 17"/>')}</button></div><div class="srs">${SETS.map(([k, n, o], i) => [k, n, k === 'view' && SRC.layouts ? o.filter(x => SRC.layouts.includes(x[0])) : o]).map(([k, n, o], i) => `<div class="sr${i === si ? ' on' : ''}${k === 'theme' ? ' th' : ''}"><b>${n}</b><div class="sg">${o.map(([v, t]) => `<button type="button" class="${v === val(k) ? 'cur' : ''}" aria-pressed="${v === val(k)}" data-r="${i}" data-v="${v}">${k === 'theme' ? dots(TH[v]) : ''}${t}</button>`).join('')}</div>${k === 'phase' && S.phase !== 'aus' ? '<div class="pv"><canvas></canvas></div>' : ''}</div>`).join('')}</div>`;
 }
 
 // ---------- ein Bild ----------
@@ -323,6 +322,17 @@ function render() {
   else if (view !== 'quad') { const c = $('.sync canvas'), p = SRC.decks(); if (c) view === 'solo' ? sync(c, D[MASTER], D[act === MASTER ? partner() : act]) : sync(c, D[p[0]], D[p[1]]); }
 }
 // Titelzeile öffnet die Library, die Zeit schaltet zwischen Restzeit und gespielter Zeit um
-$('#screen').addEventListener('click', e => { if (e.target.closest('.set')) return; if (e.target.closest('.time')) { elapsed = !elapsed; return; } if (e.target.closest('.lh')) return SRC.back(); if (e.target.closest('.open')) SRC.title(+e.target.closest('.deck').dataset.i); });
+// Es zählt der Moment des Drückens: Bis zum Loslassen kann das Bild neu gebaut sein, dann käme gar kein Klick mehr an
+function press(e) {
+  const at = s => e.target.closest(s); let x;
+  if (at('.set')) { if (at('.sh button')) SRC.openSet(false); else if (x = at('.sg button')) { si = +x.dataset.r; SRC.put(SETS[si][0], SETS[si][2].find(o => String(o[0]) === x.dataset.v)[0]); } }
+  else if (x = at('[data-ld]')) SRC.load(+x.dataset.id, +x.dataset.ld);
+  else if (x = at('.row')) { const m = SRC.library(); libTap = +x.dataset.no; libWas = m.first + Math.max(0, m.sel); SRC.row(libTap, +x.dataset.id || 0, x.classList.contains('sel')); if (x.classList.contains('sel')) drawLib(); }
+  else if (at('.time')) SRC.time ? SRC.time(!elapsed) : elapsed = !elapsed;
+  else if (at('.lh')) SRC.back();
+  else if (at('.open')) SRC.title(+at('.deck').dataset.i);
+}
+$('#screen').addEventListener('pointerdown', e => { if (e.button === 0) press(e); });
+$('#screen').addEventListener('click', e => { if (e.detail === 0) press(e); });      // nur Tastatur und Skripte
 $('#screen').addEventListener('keydown', e => { if (e.target.closest('.open') && e.key === 'Enter') { e.stopPropagation(); e.target.click(); } });
 addEventListener('resize', () => { fit(); if (lib) drawLib(); });

@@ -13,6 +13,20 @@ void Control::use(const Mapping* m)
     pos_[(int)Act::MASTER_LEVEL][0] = p_.mix.par.master; pos_[(int)Act::HP_LEVEL][0] = p_.mix.par.hp_level; pos_[(int)Act::HP_MIX][0] = p_.mix.par.hp_mix;
 }
 
+void Control::release()
+{
+    for (int i = 0; m_ && i < (int)down_.size(); i++) {
+        if (!down_[i].a) continue;
+        if (down_[i].a->act == Act::COLOR_FX) down_[i].a = nullptr;     // der gewählte Effekt bleibt, bis das Gerät etwas anderes meldet
+        else midi((uint8_t)((i & 2048 ? 0xB0 : 0x80) | (i >> 7 & 15)), (uint8_t)(i & 127), 0);
+    }
+    shift_ = 0;
+    last_[0] = last_[1] = -1;
+    midi_jog_ = hid_jog_ = false;
+    for (bool& b : cfx_) b = false;
+    for (int d = 0; d < DECKS; d++) { touch_[d] = false; rest_[d] = 0; p_.deck[d]->platter.push(now_s(), 0, false); }
+}
+
 void Control::knob(Act a, int d, float x)
 {
     MixParams& m = p_.mix.par;

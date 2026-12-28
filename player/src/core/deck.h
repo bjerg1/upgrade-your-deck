@@ -118,5 +118,6 @@ private:
     enum Mode { RUN, SCRATCH } mode_ = RUN;
     double x_ = 0, xv_ = 0;                     // geglätteter Teller: Weg und Geschwindigkeit
     double vp_ = 0, last_at_ = 0;               // Tellergeschwindigkeit
+    double lag_ = 0;                            // so weit folgt der Ton dem Teller hinterher
     double free_ = 0;                           // Weg des unberührten Tellers bei Pause
 };

@@ -25,13 +25,43 @@ Player::~Player()
     th_.join();
 }
 
-bool Player::open_stick(const std::string& root)
+bool Player::open_stick(const std::string& root, const std::string& id)
+{
+    Library neu;
+    const bool ok = !root.empty() && neu.open(root);        // ohne Sperre: Ton, Bedienung und Screens laufen weiter
+    std::lock_guard<std::mutex> l(mx);
+    if (!ok) { if (lib.tracks().empty()) note = "No rekordbox USB stick found"; return false; }
+    const std::string mark = id + '\n' + std::to_string(neu.stamp()) + '\n';
+    neu.renumber([&](TrackInfo& t) {
+        t.stick = id;
+        auto [i, fresh] = ids_.try_emplace(mark + std::to_string(t.id), t.id);
+        if (fresh && !used_.insert(t.id).second) used_.insert(i->second = *used_.rbegin() + 1);
+        return i->second;
+    });
+    browse_.reset(); browse_.close();                       // zeigt sonst noch in die alte Bibliothek
+    std::swap(lib, neu);
+    stick_ = id; note.clear(); alerts_.erase("stick");
+    return true;
+}
+void Player::close_stick(bool pulled)
+{
+    Library alt;
+    std::lock_guard<std::mutex> l(mx);
+    browse_.reset(); browse_.close();
+    std::swap(lib, alt);
+    stick_.clear();
+    note = "No rekordbox USB stick found";
+    bool any = false;
+    for (auto& v : view_) any |= v.id != 0;
+    if (pulled) alerts_["stick"] = any ? "USB stick removed. The loaded tracks keep playing." : "USB stick removed.";
+}
+bool Player::find(uint32_t id, TrackInfo& t, std::shared_ptr<const Anlz>* a, std::shared_ptr<const Bytes>* art)
 {
     std::lock_guard<std::mutex> l(mx);
-    bool ok = lib.open(root);
-    note = ok ? "" : "No rekordbox USB stick found";
-    browse_.reset();
-    return ok;
+    for (auto& v : view_) if (id && v.id == id) { t = v.info; if (a) *a = v.anlz; if (art) *art = v.art[1]; return true; }
+    auto p = lib.track(id);
+    if (p) t = *p;
+    return p != nullptr;
 }
 
 // ---- Laden ----
@@ -39,10 +69,10 @@ void Player::load(int d, uint32_t id)           // mx kann schon gehalten sein (
 {
     if (d < 0 || d >= DECKS) return;
     const TrackInfo* t = lib.track(id);
-    if (!t) return;
+    if (!t) { loading_[d] = {true, "", lib.tracks().empty() ? "Not loaded: no USB stick" : "Not loaded: track is on another USB stick", now_s()}; return; }
     loading_[d] = {true, t->title, "", now_s()};
     if (deck[d]->playing) { loading_[d].err = "Not loaded: deck is playing"; return; }
-    jobs_.push_back({d, id});
+    jobs_.push_back({d, *t});
     cv_.notify_all();
 }
 
@@ -58,7 +88,8 @@ void Player::worker()
             if (quit_) return;
             if (jobs_.empty()) {                // Laden geht vor
                 l.unlock();
-                const bool ok = write_cue();
+                bool ok = false;
+                try { ok = write_cue(); } catch (const std::exception& e) { tell(std::string("Hot cue not written to the stick: ") + e.what()); }
                 l.lock();
                 flush_ = false;
                 flush_at_ = now_s() + (ok ? 0 : 10);
@@ -68,28 +99,43 @@ void Player::worker()
             jobs_.pop_front();
             for (auto& k : jobs_) if (k.d == j.d) { j.d = -1; break; }      // für dieses Deck wartet schon ein neuerer Auftrag
         }
-        if (j.d >= 0) run_load(j);
+        // Was auch immer auf dem Stick steht: der Player läuft weiter
+        try { if (j.d >= 0) run_load(j); } catch (const std::exception& e) { fail(j.d, std::string("Not loaded: ") + e.what()); }
     }
 }
 
 bool Player::write_cue()
 {
     TrackInfo t;
-    HotCues::Cue c;
+    HotCues::Cue c, was;
     int pad = -1;
     std::string root;
+    const double now = now_s();
     {
         std::lock_guard<std::mutex> l(mx);
         root = lib.root();
         for (auto& [id, x] : lib.tracks()) {
-            auto* own = hots_.of(x.path);
-            if (!own || own->empty() || x.anlz.empty() || std::find(refused_.begin(), refused_.end(), x.path) != refused_.end()) continue;
-            t = x; pad = own->begin()->first; c = own->begin()->second;
+            auto* own = hots_.of(stick_, x.path);
+            if (!own || own->empty() || x.anlz.empty() || (later_.count(stick_ + x.path) && later_[stick_ + x.path] > now) || std::find(refused_.begin(), refused_.end(), stick_ + x.path) != refused_.end()) continue;
+            t = x; pad = own->begin()->first; c = own->begin()->second.cue; was = own->begin()->second.was;
             break;
         }
     }
     if (pad < 0) return false;
     if (stick_ok && !stick_ok(root)) { tell("Hot cues are kept on this computer: Windows reports errors on the stick " + root + ". They will be written once it is repaired."); return false; }
+    const char L = (char)('A' + pad);
+    {   // steht dort noch, was da stand, als das Pad geändert wurde? Sonst war inzwischen rekordbox dran, und das gilt
+        HotCues::Cue at[HOTS];
+        const Anlz a = read(t);
+        if (!a.whole) { tell("Hot cue not written to the stick (cannot read the analysis file), kept on this computer: " + t.title); later_[t.stick + t.path] = now + 60; return true; }
+        for (auto& k : a.cues) if (!k.memory && k.hot >= 1 && k.hot <= HOTS) at[k.hot - 1] = {k.ms / 1000.0, k.type == 2 && k.loop_ms > k.ms ? k.loop_ms / 1000.0 : -1};
+        if (!at[pad].same(was)) {
+            const bool same = at[pad].same(c);
+            { std::lock_guard<std::mutex> l(mx); hots_.done(t.stick, t.path, pad, c); }
+            if (!same && log) log(std::string("Hot cue ") + L + " was changed on the stick, that one is kept: " + t.title);
+            return true;
+        }
+    }
     FileCue f;
     f.pad = pad + 1; f.on = c.in >= 0;
     if (f.on) {
@@ -107,36 +153,45 @@ bool Player::write_cue()
             }
         }
     }
-    std::string err;
+    // Sicherung je Stick: bei zwei Sticks liegen die Dateien oft am selben Ort
+    std::string err, folder = t.stick.substr(0, 9);
+    if (t.stick.size() > 9) { uint32_t h = 2166136261u; for (uint8_t x : t.stick) h = (h ^ x) * 16777619u; folder += "-" + std::to_string(h); }
     CueWrite r;
     {
         std::lock_guard<std::mutex> l(files_);
-        r = write_hot_cue(root + t.anlz, backup_dir + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
+        if (stick_id && (t.stick.empty() || t.stick[0] == '?' || stick_id(root) != t.stick)) return false;        // gerade gewechselt: nie auf einen anderen Stick schreiben
+        r = write_hot_cue(root + t.anlz, backup_dir + "/" + folder + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
     }
     if (r == CueWrite::DONE) {
-        { std::lock_guard<std::mutex> l(mx); hots_.done(t.path, pad, c); }
+        {
+            std::lock_guard<std::mutex> l(mx);
+            hots_.done(t.stick, t.path, pad, c);
+            for (auto& v : view_) if (v.id && v.info.stick == t.stick && v.info.path == t.path) v.was[pad] = c;
+        }
         told_.clear();
-        if (log) log(std::string("Hot cue ") + (char)('A' + pad) + (f.on ? " written to the stick: " : " deleted on the stick: ") + t.title);
+        if (log) log(std::string("Hot cue ") + L + (f.on ? " written to the stick: " : " deleted on the stick: ") + t.title);
         return true;
     }
     tell("Hot cue not written to the stick (" + err + "), kept on this computer: " + t.title);
-    if (r == CueWrite::REFUSED) { refused_.push_back(t.path); return true; }
-    return false;
+    if (r == CueWrite::REFUSED) refused_.push_back(t.stick + t.path); else later_[t.stick + t.path] = now + 60;     // die anderen sollen nicht darauf warten
+    return true;
 }
 
 void Player::run_load(const Job& j)
 {
-    TrackInfo ti;
-    { std::lock_guard<std::mutex> l(mx); const TrackInfo* t = lib.track(j.id); if (!t) return; ti = *t; }
+    const TrackInfo& ti = j.t;
+    const std::string where = "deck" + std::to_string(j.d + 1);
+    alert(where, "");
     std::string err;
-    auto job = decode_open(lib.file(ti), ti.dur, err);
-    if (!job) return fail(j.d, "Not loaded: " + err);
+    auto job = decode_open(Library::file(ti), ti.dur, err);
+    if (!job) return fail(j.d, "Not loaded: " + (tracks() ? err : "no USB stick"));
     auto audio = decode_audio(job);
     auto an = std::make_shared<Anlz>(read(ti));
     auto* t = new DeckTrack;
-    t->audio = audio; t->id = j.id; t->dur = ti.dur;
+    t->audio = audio; t->id = ti.id; t->dur = ti.dur;
     DeckView v;
-    v.id = j.id; v.info = ti; v.anlz = an;
+    v.id = ti.id; v.info = ti; v.anlz = an;
+    for (int i = 0; i < 2; i++) v.art[i] = std::make_shared<const Bytes>(Library::cover(ti, i));
     if (!an->beats.empty()) t->cue = an->beats[0].ms / 1000.0;
     double mem = -1;
     t->beats.reserve(an->beats.size());
@@ -152,13 +207,16 @@ void Player::run_load(const Job& j)
         if (c.type == 2 && c.loop_ms > c.ms) t->hot_out[c.hot - 1] = c.loop_ms / 1000.0;
         v.color[c.hot - 1] = c.colored ? cue_color(c.code, c.r, c.g, c.b) : pad_color(c.hot - 1);
     }
+    for (int p = 0; p < HOTS; p++) v.was[p] = {t->hot[p], t->hot_out[p]};
+    std::vector<int> lost;
     {
         std::lock_guard<std::mutex> l(mx);
-        if (auto* own = hots_.of(ti.path)) for (auto& [p, c] : *own) {      // selbst gesetzte und gelöschte gehen vor
+        for (auto& [p, c] : hots_.on_load(ti.stick, ti.path, v.was, &lost, an->whole)) {       // selbst gesetzte und gelöschte gehen vor
             t->hot[p] = c.in; t->hot_out[p] = c.out;
             v.color[p] = c.in < 0 ? 0 : pad_color(p);
         }
     }
+    for (int p : lost) if (log) log(std::string("Hot cue ") + (char)('A' + p) + " was changed on the stick, that one is used: " + ti.title);
     if (mem >= 0) t->cue = mem;                 // wie am CDJ: der erste Memory Cue, sonst der erste Beat
     std::thread ready([&] {                     // Deck freigeben, sobald genug zum Abspielen da ist
         int64_t need = (int64_t)((t->cue + 5) * audio->sr);
@@ -177,6 +235,7 @@ void Player::run_load(const Job& j)
     });
     decode_run(job);
     ready.join();
+    if (audio->cut) alert(where, "Deck " + std::to_string(j.d + 1) + ": the track is incomplete. Check the USB stick and load it again.");
 }
 
 // ---- Bedienung ----
@@ -362,8 +421,25 @@ void Player::browse_key(Browse::Key k, int v)
     browse_.key(k, v, now);
 }
 
+void Player::screen_key(Browse::Key k, int v) { settings.show(false, 0); std::lock_guard<std::mutex> l(mx); browse_.key(k, v, now_s()); }
+void Player::screen_tap(int no, uint32_t id, bool open)
+{
+    settings.show(false, 0);
+    std::lock_guard<std::mutex> l(mx);
+    browse_.tap(no, id, now_s());
+    if (open && !id) browse_.key(Browse::PRESS, 0, now_s());        // Ordner und Playlists; Tracks lädt nur screen_load
+}
+void Player::screen_load(uint32_t id, int d) { settings.show(false, 0); std::lock_guard<std::mutex> l(mx); browse_.load(id, d, now_s()); }
+void Player::show_settings(bool on)
+{
+    settings.show(on, now_s());
+    std::lock_guard<std::mutex> l(mx);
+    if (on) browse_.close();                    // eins von beiden: sonst verstellt ein Dreh in der Library eine Einstellung
+}
+
 void Player::tick(double now)
 {
+    settings.tick(now);
     mix.par.meter_post = settings.get("pegel") == "nach";
     for (auto& d : deck) d->collect();
     {
@@ -377,11 +453,11 @@ void Player::tick(double now)
     for (size_t i = 0; i < hot_edits_.size();) {
         auto& e = hot_edits_[i];
         if (now - e.t < 0.1) { i++; continue; }
-        if (view_[e.d].gen == e.gen && deck[e.d]->id == view_[e.d].id) hots_.set(view_[e.d].info.path, e.pad, {deck[e.d]->hot[e.pad], deck[e.d]->hot_end[e.pad]});
+        if (view_[e.d].gen == e.gen && deck[e.d]->id == view_[e.d].id) hots_.set(view_[e.d].info.stick, view_[e.d].info.path, e.pad, {deck[e.d]->hot[e.pad], deck[e.d]->hot_end[e.pad]}, view_[e.d].was[e.pad]);
         hot_edits_.erase(hot_edits_.begin() + i);
         flush_at_ = 0;
     }
-    if (!backup_dir.empty() && !flush_ && jobs_.empty() && now >= flush_at_ && !hots_.all().empty() && !lib.tracks().empty()) { flush_ = true; flush_at_ = now + 10; cv_.notify_all(); }
+    if (!backup_dir.empty() && !flush_ && jobs_.empty() && now >= flush_at_ && !lib.tracks().empty() && hots_.waiting(stick_)) { flush_ = true; flush_at_ = now + 10; cv_.notify_all(); }
     for (auto& x : loading_) if (!x.err.empty() && now - x.t > 7) x = {};
     auto live = [&](int d) { return deck[d]->playing && mix.par.fader[d] > 0.02f; };
     int m = master_;
@@ -400,6 +476,8 @@ std::string Player::state_json(double now)
     std::lock_guard<std::mutex> l(mx);
     std::string d = "[", u = "[", ld = "[";
     bool ok = !lib.tracks().empty();
+    std::string al;
+    for (auto& [k, x] : alerts_) if (!x.empty()) al += (al.empty() ? "" : ",") + ("{\"what\":" + jstr(k) + ",\"text\":" + jstr(x) + "}");
     for (int i = 0; i < DECKS; i++) {
         Deck& k = *deck[i];
         DeckView& v = view_[i];
@@ -408,13 +486,13 @@ std::string Player::state_json(double now)
         std::string hc;
         for (int h = 0; h < HOTS; h++) hc += (h ? "," : "") + (k.hot[h] < 0 ? std::string("0") : "[" + num(k.hot[h]) + "," + num(std::max(0.0, k.hot_end[h].load())) + "]");
         d += "{\"hot\":[" + hc + "],\"time\":" + num(pos, 4) + ",\"stamp\":" + num(at, 4) + ",\"track\":" + std::to_string(k.id) + ",\"title\":" + jstr(v.info.title) + ",\"artist\":" + jstr(v.info.artist) +
-             ",\"playing\":" + (k.playing ? "true" : "false") + ",\"rate\":" + num(tp, 5) + ",\"tempo\":" + num(tp, 5) + ",\"obpm\":" + num(v.info.bpm, 2) + ",\"dur\":" + num(k.dur, 2) + ",\"mt\":" + (k.master_tempo ? "true" : "false") + ",\"ks\":" + (key_on_[i] ? "true" : "false") + ",\"shift\":" + std::to_string(k.key) + ",\"key\":" + jstr(k.key ? jog::key_name(jog::key_shift(jog::key_code(v.info.key), k.key)) : "") + "}";
+             ",\"playing\":" + (k.playing ? "true" : "false") + ",\"scr\":" + (k.scratching ? "true" : "false") + ",\"rate\":" + num(tp, 5) + ",\"tempo\":" + num(tp, 5) + ",\"obpm\":" + num(v.info.bpm, 2) + ",\"dur\":" + num(k.dur, 2) + ",\"mt\":" + (k.master_tempo ? "true" : "false") + ",\"ks\":" + (key_on_[i] ? "true" : "false") + ",\"shift\":" + std::to_string(k.key) + ",\"key\":" + jstr(k.key ? jog::key_name(jog::key_shift(jog::key_code(v.info.key), k.key)) : "") + "}";
         u += "{\"bpm\":" + num(v.info.bpm * tp, 2) + ",\"pct\":" + num((tp - 1) * 100, 2) + ",\"range\":\"" + RANGE_NAME[v.range] + "\",\"loop\":" + (k.loop_on ? "[" + num(k.loop_in, 3) + "," + num(k.loop_out, 3) + "]" : "null") + ",\"sync\":" + (sync_[i].on ? "true" : "false") + ",\"pos\":" + num(pos, 3) + ",\"dur\":" + num(k.dur, 2) + ",\"t\":" + num(now, 3) + "}";
         Loading& x = loading_[i];
         ld += x.on ? "{\"title\":" + jstr(x.title) + ",\"err\":" + (x.err.empty() ? "null" : jstr(x.err)) + ",\"t\":" + num(x.t, 3) + "}" : "null";
     }
-    return "{\"connected\":" + std::string(ok ? "true" : "false") + ",\"error\":" + jstr(note) + ",\"ddj\":" + (ddj_ok ? "true" : "false") + ",\"master\":" + std::to_string(master_) +
-           ",\"decks\":" + d + "],\"decks_usb\":" + u + "],\"loading\":" + ld + "],\"layer\":[" + std::to_string(layer_[0] + 1) + "," + std::to_string(layer_[1] + 1) + "],\"zoom\":" + std::to_string(zoom_) +
+    return "{\"connected\":" + std::string(ok ? "true" : "false") + ",\"error\":" + jstr(note) + ",\"alerts\":[" + al + "],\"ddj\":" + (ddj_ok ? "true" : "false") + ",\"master\":" + std::to_string(master_) +
+           ",\"decks\":" + d + "],\"decks_usb\":" + u + "],\"loading\":" + ld + "],\"layer\":[" + std::to_string(layer_[0] + 1) + "," + std::to_string(layer_[1] + 1) + "],\"zoom\":" + std::to_string(settings.zoom()) + ",\"zeit\":" + jstr(settings.get("zeit")) +
            ",\"browse\":{\"open\":" + (browse_.open(now) ? "true" : "false") + ",\"deck\":0,\"seq\":" + std::to_string(browse_.seq()) + "},\"ui\":" + settings.json() + ",\"t\":" + num(now, 4) + ",\"run\":" + std::to_string(run_id_) + "}";
 }
 
@@ -435,8 +513,10 @@ static std::string b64(const Bytes& b)
 std::string Player::track_json(uint32_t id)
 {
     TrackInfo t;
-    { std::lock_guard<std::mutex> l(mx); auto p = lib.track(id); if (!p) return ""; t = *p; }
-    Anlz a = read(t);
+    std::shared_ptr<const Anlz> have;
+    if (!find(id, t, &have)) return "";
+    if (!have) have = std::make_shared<Anlz>(read(t));
+    const Anlz& a = *have;
     std::string n, b, m, c;
     for (auto& x : a.beats) { n += (n.empty() ? "" : ",") + std::to_string(x.n); b += (b.empty() ? "" : ",") + std::to_string(x.bpm100); m += (m.empty() ? "" : ",") + std::to_string(x.ms); }
     for (auto& x : a.cues) {
@@ -451,8 +531,9 @@ std::string Player::track_json(uint32_t id)
 std::string Player::mini_json(uint32_t id)      // kleine Übersicht für eine Listenzeile: 220 Spalten aus der Detail-Waveform
 {
     TrackInfo t;
-    { std::lock_guard<std::mutex> l(mx); auto p = lib.track(id); if (!p) return ""; t = *p; }
-    Bytes w = read(t).pwv7, o;
+    std::shared_ptr<const Anlz> have;
+    if (!find(id, t, &have)) return "";
+    Bytes w = have ? have->pwv7 : read(t).pwv7, o;
     const int N = 220;
     size_t n = w.size() / 3;
     if (n) {
@@ -486,6 +567,7 @@ std::string Player::browse_json()
 Bytes Player::cover(uint32_t id)
 {
     TrackInfo t;
-    { std::lock_guard<std::mutex> l(mx); auto p = lib.track(id); if (!p) return {}; t = *p; }
-    return lib.cover(t, true);
+    std::shared_ptr<const Bytes> have;
+    if (!find(id, t, nullptr, &have)) return {};
+    return have ? *have : Library::cover(t, true);
 }

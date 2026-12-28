@@ -8,6 +8,7 @@ class Control {
 public:
     explicit Control(Player& p) : p_(p) {}
     void use(const Mapping* m);                         // vor dem Verbinden
+    void release();                                     // Controller weg: alles loslassen, was gerade gedrückt oder berührt war
     void midi(uint8_t st, uint8_t d1, uint8_t d2);
     void hid(const uint8_t* r, int n, double t);        // Jogteller über HID: 64 Byte ohne Berichtsnummer
     const char* wheels() const { return midi_jog_ ? "MIDI" : hid_jog_ ? "HID" : ""; }      // worüber die Teller zuletzt kamen; leer = noch nicht bewegt
