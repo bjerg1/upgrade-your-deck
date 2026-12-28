@@ -44,14 +44,15 @@ struct DecodeJob {
     ma_decoder dec{};
     bool open = false;
     int lead = 0;
+    double seconds = 0;
     std::shared_ptr<Audio> a = std::make_shared<Audio>();
     ~DecodeJob() { if (open) ma_decoder_uninit(&dec); }
 };
 
 std::shared_ptr<DecodeJob> decode_open(const fs::path& file, double seconds, std::string& err)
 {
-    std::string kind = file.extension().string();
-    for (auto& c : kind) c = (char)tolower((unsigned char)c);
+    std::string kind;
+    for (auto c : file.extension().native()) kind += c > 0 && c < 128 ? (char)tolower((int)c) : '?';       // string() wirft bei Zeichen, die Windows nicht umsetzen kann
     // Hier käme ein zweiter Dekoder dazu (Windows: Media Foundation, Linux: z. B. FFmpeg). miniaudio kann kein AAC.
     if (kind == ".m4a" || kind == ".mp4" || kind == ".aac") { err = "AAC is not supported yet"; return nullptr; }
     auto j = std::make_shared<DecodeJob>();
@@ -63,6 +64,7 @@ std::shared_ptr<DecodeJob> decode_open(const fs::path& file, double seconds, std
 #endif
     if (r != MA_SUCCESS) { err = r == MA_DOES_NOT_EXIST ? "file is missing" : "format not readable"; return nullptr; }
     j->open = true;
+    j->seconds = seconds;
     j->a->sr = j->dec.outputSampleRate;
     int64_t n = (int64_t)((seconds * 1.02 + 10) * j->a->sr);
     if (seconds < 1) {
@@ -91,5 +93,6 @@ void decode_run(const std::shared_ptr<DecodeJob>& j)
         a.ready.store(pos, std::memory_order_release);
         if (r != MA_SUCCESS || got == 0) break;
     }
+    a.cut = !a.stop && (pos - j->lead) / a.sr < j->seconds - 3;
     a.done = true;
 }

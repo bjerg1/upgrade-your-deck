@@ -20,6 +20,8 @@ struct DeckView {                               // was die Bedienseite über ein
     float fader = 0.5f;                         // Tempofader 0..1, unten = schneller
     uint8_t color[HOTS] = {0};
     int gen = 0;                                // zählt Ladevorgänge, für die Jog-Displays
+    HotCues::Cue was[HOTS];                     // Hot Cues, wie sie auf dem Stick stehen
+    std::shared_ptr<const Bytes> art[2];        // Cover klein und groß: der Stick kann inzwischen weg sein
 };
 struct SyncState {
     bool on = false;
@@ -33,7 +35,10 @@ class Player {
 public:
     Player(double rate, const std::string& data_dir);
     ~Player();
-    bool open_stick(const std::string& root);
+    // Eigener Faden, das Lesen dauert. id: Kennung des Sticks
+    bool open_stick(const std::string& root, const std::string& id);
+    void close_stick(bool pulled);              // geladene Tracks laufen weiter
+    size_t tracks() { std::lock_guard<std::mutex> l(mx); return lib.tracks().size(); }
     // ---- Audiofaden ----
     void audio(float* out4, int n, double t0) { Deck* d[DECKS]; for (int i = 0; i < DECKS; i++) d[i] = deck[i].get(); mix.process(d, out4, n, t0); }
     // ---- Bedienung ----
@@ -78,23 +83,25 @@ public:
     // Hot Cues auf den Stick schreiben: Ordner für die Originale (leer = nie schreiben) und ob der Stick in Ordnung ist
     std::string backup_dir;
     std::function<bool(const std::string& root)> stick_ok;
+    std::function<std::string(const std::string& root)> stick_id;
     std::function<void(const std::string&)> log;
 
     std::unique_ptr<Deck> deck[DECKS];
     Mixer mix;
-    Library lib;
+    Library lib;                                // nur unter mx
     Settings settings;
     FxControl fx;                               // nur der Bedienfaden
     std::atomic<bool> ddj_ok{false};
     std::string note;                           // Meldung statt „kein Track“, wenn etwas fehlt (unter mx)
     std::mutex mx;
 private:
-    struct Job { int d; uint32_t id; };
+    struct Job { int d; TrackInfo t; };
+    bool find(uint32_t id, TrackInfo& t, std::shared_ptr<const Anlz>* a = nullptr, std::shared_ptr<const Bytes>* art = nullptr);     // vom Stick oder aus einem Deck
     void worker();
     void run_load(const Job& j);
     void run_sync(double now);
     void fail(int d, const std::string& err);
-    Anlz read(const TrackInfo& t) { std::lock_guard<std::mutex> l(files_); return lib.anlz(t); }
+    Anlz read(const TrackInfo& t) { std::lock_guard<std::mutex> l(files_); return Library::anlz(t); }
     bool write_cue();                           // Ladefaden: einen wartenden Hot Cue auf den Stick, false = später wieder
     void tell(const std::string& s) { if (log && s != told_) log(s); told_ = s; }
     Browse browse_;
@@ -108,7 +115,11 @@ private:
     bool flush_ = false;
     double flush_at_ = 0;
     std::string told_;
+    std::string stick_;                         // Kennung des eingelesenen Sticks (unter mx)
+    std::map<std::string, uint32_t> ids_;       // Track-Nummern gelten für den ganzen Lauf: zwei Sticks haben oft dieselben
+    std::set<uint32_t> used_;
     std::vector<std::string> refused_;          // Tracks, deren Dateien anders aufgebaut sind (nur Ladefaden)
+    std::map<std::string, double> later_;       // ging gerade nicht: frühestens dann wieder (nur Ladefaden)
     std::vector<HotEdit> hot_edits_;            // gedrückt, aber vom Audiofaden noch nicht ausgeführt
     std::atomic<bool> sync_on_[DECKS]{}, key_on_[DECKS]{};
     std::atomic<int> layer_[2], master_{0};

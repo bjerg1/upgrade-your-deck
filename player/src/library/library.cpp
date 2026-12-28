@@ -39,12 +39,14 @@ std::string dstr(const Buf& p, size_t o)
             for (size_t i = o + 4; i + 1 < o + n; i += 2) {
                 uint32_t c = p.le16(i);
                 if (!c) break;
-                if (c >= 0xD800 && c < 0xDC00 && i + 3 < o + n) { c = 0x10000 + ((c - 0xD800) << 10) + (p.le16(i + 2) - 0xDC00u); i += 2; }
+                const uint32_t d = c >= 0xD800 && c < 0xDC00 && i + 3 < o + n ? p.le16(i + 2) : 0;
+                if (d >= 0xDC00 && d < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); i += 2; }
+                else if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;         // halbes Zeichen
                 put_utf8(s, c);
             }
     }
     while (!s.empty() && !s.back()) s.pop_back();
-    return s;
+    return utf8(s);
 }
 
 std::vector<size_t> rows(const Buf& p, uint32_t type)
@@ -86,8 +88,10 @@ bool Library::open(const std::string& root)
     root_ = root;
     while (!root_.empty() && (root_.back() == '/' || root_.back() == '\\')) root_.pop_back();
     tracks_.clear(); nodes_.clear();
+    stamp_ = 0;
     Bytes raw = slurp(upath(root_ + "/PIONEER/rekordbox/export.pdb"));
     if (raw.size() < 4096) return false;
+    for (uint8_t b : raw) stamp_ = (stamp_ ^ b) * 1099511628211ull;
     Buf p{raw};
     std::map<uint32_t, std::string> artist, key, art;
     for (size_t r : rows(p, 2)) {
@@ -107,6 +111,7 @@ bool Library::open(const std::string& root)
         t.key = key[p.le32(r + 0x20)];
         t.art = art[p.le32(r + 0x1C)];
         if (t.title.empty()) t.title = s(19);
+        t.root = root_;
         if (t.id && !t.path.empty()) tracks_[t.id] = t;
     }
     for (size_t r : rows(p, 7)) {
@@ -133,18 +138,27 @@ std::vector<const Node*> Library::children(uint32_t parent) const
     return v;
 }
 
-Bytes Library::cover(const TrackInfo& t, bool big) const
+void Library::renumber(const std::function<uint32_t(TrackInfo&)>& f)
+{
+    std::map<uint32_t, TrackInfo> v;
+    std::map<uint32_t, uint32_t> to;
+    for (auto& [id, t] : tracks_) { const uint32_t n = to[id] = f(t); t.id = n; v[n] = std::move(t); }
+    tracks_ = std::move(v);
+    for (auto& [i, n] : nodes_) for (auto& t : n.tracks) t = to[t];
+}
+
+Bytes Library::cover(const TrackInfo& t, bool big)
 {
     if (t.art.empty()) return {};
     if (big) {
         std::string m = t.art;
         size_t d = m.rfind('.');
-        if (d != std::string::npos) { m.insert(d, "_m"); Bytes b = slurp(upath(root_ + m)); if (!b.empty()) return b; }
+        if (d != std::string::npos) { m.insert(d, "_m"); Bytes b = slurp(upath(t.root + m)); if (!b.empty()) return b; }
     }
-    return slurp(upath(root_ + t.art));
+    return slurp(upath(t.root + t.art));
 }
 
-Anlz Library::anlz(const TrackInfo& t) const { return t.anlz.empty() ? Anlz{} : read_anlz(root_ + t.anlz); }
+Anlz Library::anlz(const TrackInfo& t) { return t.anlz.empty() ? Anlz{} : read_anlz(t.root + t.anlz); }
 
 static void read_tags(const Bytes& raw, Anlz& a)
 {

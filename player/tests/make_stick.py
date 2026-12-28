@@ -93,8 +93,9 @@ for i, title, bpm, hz, key in TRACKS:
             w.writeframes((a.tobytes() * (SEC * sr // bar + 1))[:SEC * sr * 4])
     beats = b''.join(struct.pack('>HHI', k % 4 + 1, bpm * 100, round(k * bar / 4 / sr * 1000)) for k in range(int(SEC / per)))
     wave5 = b''.join(struct.pack('>H', 5 << 13 | 2 << 10 | 3 << 7 | min(31, int(31 * math.exp(-(k / 150 % per) * 8))) << 2) for k in range(SEC * 150))
-    dat = tag(b'PQTZ', struct.pack('>III', 0, 0x80000, len(beats) // 8), beats)
-    ext = tag(b'PWV5', struct.pack('>III', 2, len(wave5) // 2, 0x960305), wave5) + tag(b'PWV4', struct.pack('>III', 6, 1200, 0), bytes([20, 200, 40, 60, 60, 20]) * 1200)
+    cob, co2 = tag(b'PCOB', struct.pack('>IHHI', 1, 0, 0, 0xFFFFFFFF), b''), tag(b'PCO2', struct.pack('>IHH', 1, 0, 0), b'')      # noch keine Hot Cues
+    dat = tag(b'PQTZ', struct.pack('>III', 0, 0x80000, len(beats) // 8), beats) + cob
+    ext = tag(b'PWV5', struct.pack('>III', 2, len(wave5) // 2, 0x960305), wave5) + tag(b'PWV4', struct.pack('>III', 6, 1200, 0), bytes([20, 200, 40, 60, 60, 20]) * 1200) + cob + co2
     for e, x in (('.DAT', dat), ('.EXT', ext)):
         with open(root + anlz[:-4] + e, 'wb') as f:
             f.write(b'PMAI' + struct.pack('>II', 28, 28 + len(x)) + bytes(16) + x)

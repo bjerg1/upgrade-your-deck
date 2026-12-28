@@ -88,7 +88,7 @@ function strip(list) {
   AL = list.length ? 46 : 0; fit(); if (lib) drawLib();
 }
 function message(k, p) {
-  const d = p.d, ld = p.ld; if (!online) return { text: 'Player is not running', grey: true }; if (!ST.connected) return { text: ST.error || 'Starting …', grey: true };
+  const d = p.d, ld = p.ld; if (!online) return { text: 'Player is not running', grey: true }; if (!ST.connected && k.v === NT && !ld && !d.playing) return { text: ST.error || 'Starting …', grey: true };      // ein geladener Track bleibt sichtbar, auch wenn der Stick weg ist
   if (ST.error && k.v === NT && !ld && !d.playing) return { text: ST.error, grey: true };      // z. B. DDJ nicht gefunden
   if (ld && ld.err) return { text: ld.err, sub: ld.title }; if (ld) return { text: d.playing && !(d.track > 0) ? 'Analyzing waveform …' : 'Loading track …', sub: ld.title }; if (k.v === NT && (p.loading || !d.playing && performance.now() < p.nach)) return { text: 'Loading track …', sub: d.title || p.ldTitel }; if (p.loading && !k.v.W) return { text: 'Loading track …', sub: d.title };
   if (k.v.W) return null; return k.v !== NT ? { text: k.v.id >= 95e8 ? 'Analyzing waveform …' : 'No waveform' } : { text: d.playing ? 'No waveform' : 'No track' };

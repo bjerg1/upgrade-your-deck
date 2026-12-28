@@ -3,7 +3,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const [stick, tmp, min] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = 18792, U = `http://127.0.0.1:${PORT}`, wait = ms => new Promise(r => setTimeout(r, ms));
+const [stick, tmp, min] = process.argv.slice(2), HERE = dirname(fileURLToPath(import.meta.url)), PORT = +process.env.PORT || 18792, U = `http://127.0.0.1:${PORT}`, wait = ms => new Promise(r => setTimeout(r, ms));
 mkdirSync(tmp, { recursive: true });
 const pl = spawn(process.env.PLAYER || join(HERE, '../build/Release/player.exe'), ['--no-ddj', '--stick-read-only', '--port', PORT, '--stick', stick, '--web', join(HERE, '../web'), '--data', join(tmp, 'daten')], { stdio: 'ignore', windowsHide: true });
 let weg = false; pl.on('exit', c => { weg = c; });

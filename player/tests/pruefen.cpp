@@ -483,11 +483,32 @@ static void test_fx()
         const std::string f = (fs::temp_directory_path() / "pruefen-hotcues.txt").u8string(), song = "/Contents/Künstler/Lied – eins.mp3";
         std::error_code e;
         fs::remove(upath(f), e);
-        { HotCues h(f); h.set(song, 0, {12.3456, -1}); h.set(song, 3, {60, 64.5}); h.set(song, 7, {-1, -1}); }
+        { HotCues h(f); h.set("A", song, 0, {12.3456, -1}, {}); h.set("A", song, 3, {60, 64.5}, {1, -1}); h.set("A", song, 7, {-1, -1}, {90, 94}); }
         HotCues h(f);
-        auto* m = h.of(song);
-        check(m && m->size() == 3 && fabs(m->at(0).in - 12.3456) < 1e-4 && m->at(0).out < 0 && m->at(3).out == 64.5 && m->at(7).in < 0 && !h.of("anderes"), "eigene Hot Cues überstehen einen Neustart, auch Loops und gelöschte");
+        auto* m = h.of("A", song);
+        check(m && m->size() == 3 && fabs(m->at(0).cue.in - 12.3456) < 1e-4 && m->at(0).cue.out < 0 && m->at(3).cue.out == 64.5 && m->at(3).was.in == 1 && m->at(7).cue.in < 0 && m->at(7).was.out == 94 && !h.of("A", "anderes"), "eigene Hot Cues überstehen einen Neustart, auch Loops und gelöschte");
+        check(!h.of("B", song) && h.waiting("A") && !h.waiting("B") && h.on_load("B", song, std::array<HotCues::Cue, 8>{}.data()).empty(), "auf dem Stick eines anderen DJs gelten sie nicht, trotz gleichem Pfad");
+        std::array<HotCues::Cue, 8> st{};       // so steht es jetzt auf dem Stick
+        st[3] = {1, -1}; st[7] = {90, 94};
+        auto o = h.on_load("A", song, st.data());
+        check(o.size() == 3 && fabs(o[0].in - 12.3456) < 1e-4 && o[3].out == 64.5 && o[7].in < 0, "Stick unverändert: die eigenen gelten");
+        std::vector<int> lost;
+        st[0] = {12.346, -1}; st[3] = {70, -1};
+        o = h.on_load("A", song, st.data(), &lost);
+        check(o.size() == 1 && o.count(7) && lost == std::vector<int>{3} && h.of("A", song)->size() == 1, "in rekordbox geändert: der Stick gilt, gleiche sind erledigt");
+        check(HotCues(f).of("A", song)->size() == 1, "auch nach einem Neustart");
+        { std::ofstream x(upath(f), std::ios::binary); x << "1 5000.0 -1.0\t" << song << "\r\n2 6000.0 -1.0\t" << song << "\n3 -1.0 -1.0\t" << song << "\nMüll\n9 1 1\t/x\n1 1 1\t@A\n"; }
+        HotCues alt(f);
+        st = {}; st[0] = {33, -1}; st[2] = {44, -1};
+        o = alt.on_load("B", song, st.data());
+        check(o.size() == 1 && o[1].in == 6 && !alt.waiting("A") && !alt.waiting("B"), "Zeilen aus alten Versionen füllen nur leere Pads und werden nie geschrieben");
+        alt.set("B", song, 1, {-1, -1}, {});
+        check(alt.on_load("B", song, st.data()).empty() && HotCues(f).on_load("B", song, st.data()).empty(), "auf dem Pad gelöscht: auch die alte Zeile ist weg");
         fs::remove(upath(f), e);
+        check(utf8("K\xc3\xbcnstler") == "K\xc3\xbcnstler" && utf8("K\xfcnstler") == "K\xc3\xbcnstler" && utf8("\xff\xc3") == "\xc3\xbf\xc3\x83" && utf8("\xed\xa0\x80") != "\xed\xa0\x80" && utf8("\xf0\x9f\x8e\xb5") == "\xf0\x9f\x8e\xb5", "kaputte Zeichen werden lesbar");
+        bool thrown = false;
+        try { for (const char* x : {"/Contents/\xe9\xff\x80.wav", "\xed\xa0\x80", "\xf8\x88", "\xc0\xaf"}) { std::string why; fs::path p = upath(x); decode_open(p, 10, why); (void)slurp(p); } } catch (const std::exception&) { thrown = true; }
+        check(!thrown, "ein Pfad mit kaputten Zeichen wirft keine Ausnahme");
     }
     {
         auto at = [](int c) { return std::pair((c - 0x81) / 2 * 7 % 12, (c - 0x81) % 2); };

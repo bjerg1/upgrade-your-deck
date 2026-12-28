@@ -63,11 +63,34 @@ static std::string find_stick()
     DWORD m = GetLogicalDrives();
     for (char c = 'D'; c <= 'Z'; c++) {
         std::string r = std::string(1, c) + ":";
-        if (!(m >> (c - 'A') & 1) || GetDriveTypeA((r + "\\").c_str()) == DRIVE_CDROM) continue;
+        if (!(m >> (c - 'A') & 1)) continue;
+        if (const UINT k = GetDriveTypeA((r + "\\").c_str()); k == DRIVE_CDROM || k == DRIVE_REMOTE) continue;     // ein Netzlaufwerk kann lange hängen
         std::error_code e;
         if (fs::exists(upath(r + "/PIONEER/rekordbox/export.pdb"), e)) return r;
     }
     return "";
+}
+// Kennung: die Nummer, die der Datenträger beim Formatieren bekam, bei einem Ordner auch dessen Pfad. Leer: nicht da
+static std::string stick_id(const std::string& root)
+{
+    std::error_code e;
+    if (root.empty()) return "";
+    const fs::path p = fs::canonical(upath(root + "/"), e);
+    DWORD nr = 0;
+    if (e || !GetVolumeInformationW((p.root_name().wstring() + L"\\").c_str(), nullptr, 0, &nr, nullptr, nullptr, nullptr, 0)) return "";
+    char b[16];
+    snprintf(b, sizeof b, "%04X-%04X", (unsigned)nr >> 16, (unsigned)nr & 0xFFFF);
+    return b + p.relative_path().generic_u8string();
+}
+// Dasselbe und der Stand der Datenbank: ändert sich, wenn der Stick weg ist, ein anderer steckt oder rekordbox neu exportiert hat
+static std::string stick_mark(const std::string& root)
+{
+    std::error_code e, f;
+    const fs::path p = upath(root + "/PIONEER/rekordbox/export.pdb");
+    const auto n = fs::file_size(p, e);
+    const auto t = fs::last_write_time(p, f);
+    const std::string id = e || f ? "" : stick_id(root);
+    return id.empty() ? "" : id + "|" + std::to_string(n) + "|" + std::to_string(t.time_since_epoch().count());
 }
 static std::string exe_dir()
 {
@@ -187,6 +210,7 @@ int main()
     g_player = &pl;
     pl.log = say;
     pl.stick_ok = [](const std::string& r) { return volume_ok(r); };
+    pl.stick_id = stick_id;
     // Auf den Stick geschrieben wird nur, wenn es jemand ausdrücklich eingeschaltet hat (Start.cmd -SaveCuesToStick on)
     std::string save_cues;
     { std::ifstream f(upath(data + "/save-cues-to-stick.txt")); f >> save_cues; }
@@ -375,16 +399,40 @@ int main()
         link_done = true;
     });
 
+    // Der Stick: eigener Faden, denn ein sterbender Stick kann jeden Zugriff lange aufhalten
+    std::atomic<bool> stick_done{false};
+    std::thread sticks([&] {
+        SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);       // keine Windows-Fenster wegen leerer Kartenleser
+        std::string on, mark;
+        int miss = 0;
+        while (!g_quit) {
+            int pause = 1000;
+            try {
+                if (!on.empty()) {
+                    const std::string m = stick_mark(on);
+                    if (m == mark) miss = 0;
+                    else if (++miss < 2) pause = 300;                   // ein Wackler ist noch kein Abziehen
+                    else {
+                        say(m.empty() ? "USB stick " + on + " removed" : "USB stick " + on + " has changed, reading it again");
+                        pl.close_stick(m.empty());
+                        on.clear();
+                    }
+                }
+                if (on.empty()) {
+                    const std::string s = stick.empty() ? find_stick() : stick, id = stick_id(s), m = stick_mark(s);
+                    if (pl.open_stick(id.empty() ? "" : s, id)) { on = s; mark = m; miss = 0; say("USB stick " + s + " " + std::to_string(pl.tracks()) + " Tracks"); }
+                }
+            } catch (const std::exception& e) { say(std::string("USB stick: ") + e.what()); }
+            for (int i = 0; i < pause && !g_quit; i += 50) Sleep(50);
+        }
+        stick_done = true;
+    });
+
     bool had_lock = false;
-    double next_log = now_s() + 30, next_stick = 0;
+    double next_log = now_s() + 30;
     long l_late = 0, l_over = 0;
     while (!g_quit) {
         double now = now_s();
-        if (now >= next_stick && pl.lib.tracks().empty()) {
-            next_stick = now + 2;
-            std::string s = stick.empty() ? find_stick() : stick;
-            if (pl.open_stick(s)) say("USB stick " + s + " " + std::to_string(pl.lib.tracks().size()) + " Tracks");
-        }
         pl.alert("controller", link.message(now));
         std::unique_lock<std::mutex> dl_dev(dev_m);
         if (pl.ddj_ok && !dry && dev->unlock) hs.tick(now);
@@ -431,6 +479,8 @@ int main()
     pl.settings.tick(now_s() + 9);              // was gerade erst verstellt wurde, noch sichern
     for (int i = 0; i < 250 && !link_done; i++) Sleep(10);      // hängt der Treiber, nicht darauf warten
     if (link_done) linker.join(); else linker.detach();
+    for (int i = 0; i < 100 && !stick_done; i++) Sleep(10);
+    if (stick_done) sticks.join(); else sticks.detach();
     clock.join();
     jog.join();
     if (log) fclose(log);

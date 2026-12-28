@@ -1,11 +1,13 @@
 // rekordbox-Stick lesen: export.pdb (Tracks, Ordner, Playlists) und ANLZ-Dateien (Beatgrid, Cues, Waveforms).
 #pragma once
+#include <functional>
 #include <map>
 #include "../util.h"
 
 struct TrackInfo {
     uint32_t id = 0;
     std::string title, artist, key, path, anlz, art;    // Pfade relativ zum Stick, UTF-8
+    std::string root, stick;                            // Ordner und Kennung des Sticks, von dem er stammt; steckt inzwischen ein anderer, bleibt das hier
     double bpm = 0;
     int dur = 0;                                        // Sekunden
 };
@@ -23,11 +25,14 @@ public:
     const std::map<uint32_t, TrackInfo>& tracks() const { return tracks_; }
     std::vector<const Node*> children(uint32_t parent) const;      // in der Reihenfolge von rekordbox
     const Node* node(uint32_t id) const { auto i = nodes_.find(id); return i == nodes_.end() ? nullptr : &i->second; }
-    fs::path file(const TrackInfo& t) const { return upath(root_ + t.path); }
-    Bytes cover(const TrackInfo& t, bool big) const;
-    Anlz anlz(const TrackInfo& t) const;
+    uint64_t stamp() const { return stamp_; }                      // Prüfsumme der export.pdb: ändert sich mit jedem Export
+    void renumber(const std::function<uint32_t(TrackInfo&)>& f);
+    static fs::path file(const TrackInfo& t) { return upath(t.root + t.path); }
+    static Bytes cover(const TrackInfo& t, bool big);
+    static Anlz anlz(const TrackInfo& t);
 private:
     std::string root_;
+    uint64_t stamp_ = 0;
     std::map<uint32_t, TrackInfo> tracks_;
     std::map<uint32_t, Node> nodes_;
 };

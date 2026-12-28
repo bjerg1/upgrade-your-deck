@@ -1,8 +1,8 @@
 // Prüft Störungen im laufenden Betrieb ohne DDJ: Controller und Stick ab und an, kaputte Daten, fremde Anfragen, Klicks während eines Umbaus.
-// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...]   Teile: controller library klicks restzeit stick server
-// Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen. Mit WEB und PLAYER prüft man einen anderen Stand.
+// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...], Sticks aus make_stick.py   Teile: controller library klicks restzeit stick hotcues kaputt server
+// Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen, geschrieben wird höchstens auf Kopien. STICK_K = Stick mit kaputten Zeichen. Mit WEB und PLAYER prüft man einen anderen Stand.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
+import { mkdirSync, writeFileSync, truncateSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,7 @@ class Rig {      // ein Player mit eigenem Ordner, eigenem Port und auf Wunsch C
   plug(src) { symlinkSync(resolve(src), this.stick, 'junction'); }
   pull() { rmSync(this.stick, { recursive: false, force: true }); }
   async start(...extra) {
-    this.pl = spawn(EXE, ['--no-ddj', '--stick-read-only', '--web', WEB, '--port', this.port, '--stick', this.stick, '--data', join(this.dir, 'daten'), ...extra], { stdio: 'ignore', windowsHide: true });
+    this.pl = spawn(EXE, ['--no-ddj', ...(this.write ? [] : ['--stick-read-only']), '--web', WEB, '--port', this.port, '--stick', this.stick, '--data', join(this.dir, 'daten'), ...extra], { stdio: 'ignore', windowsHide: true });
     this.gone = false; this.pl.on('exit', c => { this.gone = true; this.code = c; }); return until(() => this.status());
   }
   async status() { return (await fetch(this.U + '/status')).json(); }
@@ -136,6 +136,70 @@ const TEILE = {
         const x = JSON.parse(await p.js(`(async () => { let lo = 1, n = 0, rahmen = new Set(); const t0 = performance.now(); while (performance.now() - t0 < 1300) { await new Promise(requestAnimationFrame); const e = document.querySelector('${sel}'); if (!e) continue; n++; lo = Math.min(lo, +getComputedStyle(e).opacity); for (const q of ['.warn', '.warn .bar', '.warn .info', '.fd.warn']) { const w = document.querySelector(q); if (w) rahmen.add(getComputedStyle(w, '::after').opacity); } } return JSON.stringify({ lo, n, blinkt: rahmen.size > 1 }); })()`));
         check(x.n > 10 && x.lo === 1 && x.blinkt, `letzte 30 s, ${sel.startsWith('.fd') ? 'Library' : v}: Zeit immer voll sichtbar, nur der Rahmen blinkt`, JSON.stringify(x)); await p.shot(`rest-${v}${sel.startsWith('.fd') ? '-library' : ''}.png`);
       }
+    } finally { await r.stop(); }
+  },
+  // Stick im laufenden Betrieb ab, ein anderer mit denselben Nummern und Pfaden dran
+  async stick() {
+    const r = new Rig('stick', 18806); r.plug(A); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.chrome(); const p = await r.page(1); await r.midi('b0137f', 'b1137f'); await r.load(0, 1); await r.midi('900b7f'); await wait(600);
+      let s = await r.state(); const id = s.decks[0].track, name = s.decks[0].title, welle = "document.querySelector('.deck') && D[act].v !== NT && !!D[act].v.W && !document.querySelector('.msg')?.textContent";
+      const zeit = async ms => { const a = (await r.state()).decks[0]; await wait(ms); const b = (await r.state()).decks[0]; return b.playing ? (b.time - a.time) / (b.stamp - a.stamp) : 0; };
+      const t0 = Date.now(); r.pull(); s = await until(async () => { const s = await r.state(); return /USB stick removed/.test(alertOf(s)) && s; }, 5000);
+      check(!!s, 'Stick ab: Meldung', s ? `${alertOf(s)} (${Date.now() - t0} ms)` : 'keine'); const v = await zeit(1500); check(Math.abs(v - 1) < .02, 'der Track läuft weiter', v.toFixed(3));
+      await wait(300); check(await p.js("D[act].v !== NT && !D[act].msg"), 'Titel und Waveform bleiben stehen'); await p.shot('1-ab.png');
+      await p.js('location.reload()'); await wait(1500); check(await p.js("D[act].v !== NT && !D[act].msg"), 'auch nach dem Neuladen der Seite');
+      await r.midi('b64001'); await wait(900); await r.midi('96467f'); await wait(300); await r.midi('b64001', '96477f'); await wait(300); await p.shot('2-library-leer.png'); s = await r.state(); check(!s.decks[1].track && s.decks[0].track === id, 'Library ohne Stick: nichts lädt, nichts stürzt ab'); await r.post('/lib', { kind: 'view', val: 0 }); await wait(700);
+      r.plug(B); s = await until(async () => { const s = await r.state(); return s.connected && !alertOf(s) && s; }, 6000); check(!!s, 'anderer Stick dran: ohne Neustart gelesen, Meldung weg');
+      if (!s) return; await r.midi('b64001'); await wait(900); await r.midi('96467f'); await wait(500); let b = await r.browse(); if (b.focus !== 'list') { await r.midi('96467f'); await wait(400); b = await r.browse(); }
+      check(b.count === 9 && b.rows.every(x => /^Beta/.test(x.title)), 'die Library zeigt den neuen Stick', b.rows[0]?.title); check(!b.rows.some(x => x.id === id), 'seine Tracks haben eigene Nummern'); check(!b.rows.some(x => x.on || x.loaded), 'keiner gilt als geladen');
+      await r.midi('b64001', '96477f'); s = await until(async () => { const s = await r.state(); return s.decks[1].track && !s.loading[1] && s; }); check(s && /^Beta/.test(s.decks[1].title) && s.decks[0].title === name && s.decks[0].playing, 'vom neuen Stick laden, Deck 1 läuft weiter', s ? `${s.decks[0].title} | ${s.decks[1].title}` : 'nichts');
+      const tj = await (await fetch(r.U + '/track/' + s.decks[1].track)).json(), t1 = await (await fetch(r.U + '/track/' + id)).json(); check(tj.title === s.decks[1].title && t1.title === name, 'beide Decks zeigen ihren eigenen Track', `${t1.title} | ${tj.title}`);
+      // kurz raus und wieder rein: dieselben Nummern, nichts wird doppelt
+      r.pull(); await until(async () => !(await r.state()).connected, 5000); r.plug(A); await until(async () => (await r.state()).connected, 6000); await r.list(); b = await r.browse(); check(b.rows.some(x => x.id === id && x.title === name), 'erster Stick wieder dran: der geladene Track wird wiedererkannt'); await p.shot('3-wieder.png');
+      const w = await zeit(1000); check(Math.abs(w - 1) < .02, 'Deck 1 lief die ganze Zeit', w.toFixed(3)); check(!p.errors.length, 'keine Skriptfehler', p.errors[0] || '');
+    } finally { await r.stop(); }
+  },
+  // Hot Cues: nie auf den Stick eines anderen DJs, und was dort neuer ist, gilt
+  async hotcues() {
+    const r = new Rig('hotcues', 18807), a = join(r.dir, 'kopieA'), b = join(r.dir, 'kopieB'), d1 = x => join(x, 'PIONEER/USBANLZ/P001/00000001/ANLZ0000'), all = x => ['.DAT', '.EXT'].map(e => readFileSync(d1(x) + e).toString('base64')).join(); for (const [q, z] of [[A, a], [B, b]]) cpSync(q, z, { recursive: true });
+    const a0 = all(a), b0 = all(b), hot = async () => (await r.state()).decks[0].hot, zeile = () => { try { return readFileSync(join(r.dir, 'daten/hotcues.txt'), 'utf8'); } catch { return ''; } };
+    r.write = true; r.plug(a); await r.start();
+    try {
+      // Voreinstellung: es wird gemerkt, aber nie geschrieben
+      await until(async () => (await r.state()).connected); await r.load(0, 0); await r.midi('97007f', '970000'); await wait(600); check((await hot())[0] && zeile().includes('test1.wav') && all(a) === a0, 'Hot Cue gesetzt: auf dem Rechner gemerkt, der Stick bleibt unberührt');
+      const start = async () => { await r.post('/quit', {}); await until(() => r.gone, 5000); writeFileSync(join(r.dir, 'daten/save-cues-to-stick.txt'), 'on'); await r.start(); await until(async () => (await r.state()).connected); };
+      // der andere Stick hat denselben Pfad: Speichern ist jetzt an
+      r.pull(); r.plug(b); await start(); await r.load(0, 0); await wait(2500); check(!(await hot())[0], 'Stick eines anderen DJs, gleicher Pfad: der Hot Cue taucht dort nicht auf'); check(all(b) === b0, 'und wird nicht darauf geschrieben'); check(zeile().includes('test1.wav'), 'er wartet weiter auf seinen Stick');
+      r.pull(); await until(async () => !(await r.state()).connected, 5000); r.plug(a); await until(async () => (await r.state()).connected, 6000); await until(() => all(a) !== a0, 13000); await wait(300); check(all(a) !== a0 && !zeile().includes('test1.wav') && all(b) === b0, 'eigener Stick wieder dran: jetzt steht er darauf, der andere ist unverändert');
+      await r.load(0, 0); check((await hot())[0], 'und wird von dort geladen');
+      // offline geändert, danach mit rekordbox auf dem Stick geändert (hier: Originaldatei zurück)
+      await r.post('/quit', {}); await until(() => r.gone, 5000); writeFileSync(join(r.dir, 'daten/save-cues-to-stick.txt'), 'off'); await r.start(); await until(async () => (await r.state()).connected); await r.load(0, 0); await r.midi('98007f', '980000'); await wait(600); check(!(await hot())[0] && /^1 -1/m.test(zeile()), 'Hot Cue gelöscht, nur gemerkt');
+      for (const [i, e] of ['.DAT', '.EXT'].entries()) writeFileSync(d1(a) + e, Buffer.from(a0.split(',')[i], 'base64')); await r.load(0, 0); check(!zeile().includes('test1.wav'), 'Stick inzwischen anders: die alte Notiz ist erledigt');
+    } finally { await r.stop(); }
+  },
+  // Kaputte Zeichen in Titel und Pfad, fehlende und abgeschnittene Dateien
+  async kaputt() {
+    if (!process.env.STICK_K) return check(false, 'STICK_K fehlt');
+    const r = new Rig('kaputt', 18808), k = join(r.dir, 'kopie'); cpSync(process.env.STICK_K, k, { recursive: true }); truncateSync(join(k, 'Contents/test5.wav'), 44 + 44100 * 4 * 9); r.plug(k); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.midi('b0137f', 'b1137f'); await r.load(1, 0); await r.midi('910b7f');
+      for (const n of [1, 2, 3]) { await r.list(); await wait(300); await r.midi(...Array(12).fill('b6407f'), ...Array(n).fill('b64001')); const b = await r.browse(); await r.midi('96467f'); const s = await until(async () => { const s = await r.state(); return s.loading[0]?.err && s; }, 4000); check(s && !r.gone && s.decks[1].playing, `Track ${n + 1} lädt nicht, sagt warum, Deck 2 spielt weiter`, r.gone ? 'Player beendet, Code ' + r.code : `${JSON.stringify(b.rows[n]?.title)}: ${s?.loading[0]?.err}`); if (r.gone) return; await wait(800); }
+      await r.list(); await wait(300); await r.midi(...Array(12).fill('b6407f'), ...Array(4).fill('b64001'), '96467f'); const s = await until(async () => { const s = await r.state(); return alertOf(s) && s; }, 5000); check(s && /incomplete/.test(alertOf(s)), 'abgeschnittene Datei: Meldung', s ? alertOf(s) : 'keine');
+      await wait(800); await r.list(); await r.midi(...Array(12).fill('b6407f'), '96467f'); check(await until(async () => { const s = await r.state(); return s.decks[0].title === 'Kaputt 01' && !alertOf(s); }, 4000), 'nächster Track: Meldung weg');
+    } finally { await r.stop(); }
+  },
+  // Der lokale Server: nur die eigene Seite, und keine Anfrage beendet den Player
+  async server() {
+    const r = new Rig('server', 18809); r.plug(A); await r.start();
+    const roh = text => new Promise(ok => { const c = connect(r.port, '127.0.0.1'); let s = ''; c.on('data', d => { s += d; if (s.includes('\r\n')) c.destroy(); }); c.on('close', () => ok(+(s.match(/^HTTP\S+ (\d+)/)?.[1] || 0))); c.on('error', () => ok(-1)); c.write(text); setTimeout(() => c.destroy(), 1500); });
+    const frage = (host, extra = '') => roh(`GET /status HTTP/1.1\r\nHost: ${host}\r\n${extra}\r\n`);
+    try {
+      const P = r.port; for (const h of [`127.0.0.1:${P}`, `localhost:${P}`, `LOCALHOST:${P}`]) check(await frage(h) === 200, `Host ${h} darf`);
+      for (const h of [`localhost.example.com:${P}`, `127.0.0.1.example.com:${P}`, `localhost@example.com`, `localhost:${P + 1}`, 'example.com', '127.0.0.1', '']) { const c = await frage(h); check(c !== 200 && c >= 0 && !r.gone, `Host "${h}" darf nicht`, c); if (r.gone) return; }
+      check(await frage(`127.0.0.1:${P}`, 'Origin: http://example.com\r\n') !== 200, 'fremde Seite darf nicht');
+      for (const t of ['GET /status HTTP/1.1\r\nHost:\r\n\r\n', 'GET /status HTTP/1.1\r\nHost:', 'GET /status HTTP/1.1\r\nHost:   \r\nOrigin:\r\n\r\n', 'GET\r\n\r\n', '\r\n\r\n', 'POST /ui HTTP/1.1\r\nHost: x\r\nContent-Length: -5\r\n\r\n', `POST /ui HTTP/1.1\r\nHost: 127.0.0.1:${P}\r\nContent-Length: 99999999999999999999\r\n\r\n`, `GET /%ff%fe%80 HTTP/1.1\r\nHost: 127.0.0.1:${P}\r\n\r\n`, `GET /\xe9\xff.js HTTP/1.1\r\nHost: 127.0.0.1:${P}\r\n\r\n`, `GET /../daten/settings.txt HTTP/1.1\r\nHost: 127.0.0.1:${P}\r\n\r\n`]) { const c = await roh(t); await wait(100); check(!r.gone && c !== 200, `übersteht ${JSON.stringify(t.slice(0, 60))}`, r.gone ? 'Player beendet' : c); if (r.gone) return; }
+      check((await r.status()).version, 'antwortet danach normal');
     } finally { await r.stop(); }
   },
 };
