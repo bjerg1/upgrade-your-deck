@@ -4,7 +4,7 @@
 // ============================================================================
 const DECK = new URLSearchParams(location.search).get('deck'), SIDE = DECK === '2' ? 1 : 0, GETEILT = { solo: 'duo', dual: 'quad' };
 document.body.classList.add('live');
-let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, zoomSeen, shape = '';
+let ST = null, online = false, uiSeen = '', libSeq = -1, libData = null, libBusy = false, shape = '';
 const P = D.map(() => ({ track: 0, loading: 0, failed: 0, ld: null, ldT: 0, last: null, aPos: 0, aT: 0, tr: {}, d: {}, u: null, nach: 0, ldTitel: '' }));
 const post = (url, o) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
 // Track-Daten: die letzten 8 bleiben im Speicher, damit der Wechsel zwischen den Decks sofort geht
@@ -73,7 +73,7 @@ function take(st) {
     if (!(d.track > 0)) { p.loading = 0; if (p.track) { p.track = 0; k.v = NT; } }
   }
   strip(st.alerts || []);
-  const z = st.zoom || 0; if (zoomSeen !== undefined && z !== zoomSeen) zoomStep(zoomSeen - z); zoomSeen = z;      // SHIFT+BROWSE am DDJ: rechts = hinein
+  zoom = ZOOMS[st.zoom ?? 3]; elapsed = st.zeit === 'lauf';      // gelten für alle Fenster
   if (st.master >= 0 && st.master < 4) MASTER = st.master;
   const ui = JSON.stringify(st.ui || {}), neu = ui !== uiSeen; if (neu) { uiSeen = ui; const { view: v, open, si: r, ...o } = st.ui || {}; Object.assign(S, o); if (v) view = DECK === 'both' && GETEILT[v] || v; setOpen = !!open; si = r || 0; paint(); }
   const ly = (st.layer || [1, 2]).map(x => x - 1), b = st.browse || {}; act = ly[SIDE]; acts = view === 'solo' || view === 'dual' ? [act] : ly; if (lib && !b.open) ziel = null; lib = !!b.open;
@@ -117,13 +117,15 @@ SRC = {
     const note = d.wait && !its.length ? (d.src ? d.src + ' is opening …' : 'Reading list …') : its.length ? '' : tree ? 'No entries' : 'Playlist is empty';
     return { title: menu ? 'Sources' : tree && d.title === 'PLAYLIST' ? 'USB1' : d.title || '', src: menu || d.title === src || (tree && d.title === 'PLAYLIST') ? '' : src, root: menu, count: tree ? its.length : d.count || its.length, sel: (tree ? d.tree_sel : d.sel) ?? -1, first, items: its, kind: tree ? 'dirs' : 'tracks', peek: tree ? rows : null, msg: d.msg, note };
   },
-  // Maus oder Touch: erst markieren, ein zweiter Klick auf dieselbe Zeile öffnet bzw. lädt auf das Deck dieser Seite
-  row(i) { const m = SRC.library(), n = i - m.sel; if (m.sel >= 0 && n) post('/lib', { kind: 'turn', val: n }); else if (m.kind === 'dirs' || ziel !== null || acts.length === 1) post('/lib', { kind: 'load', val: (ziel ?? act) + 1 }); },
+  // Maus oder Touch: erst markieren, ein zweiter Klick auf dieselbe Zeile öffnet bzw. lädt auf das Deck dieser Seite. Geteilt sagen die Knöpfe in der Zeile, wohin
+  row(no, id, marked) { if (!marked) post('/lib', { kind: 'tap', val: no, id }); else if (!id) post('/lib', { kind: 'open', val: no }); else if (ziel !== null || acts.length === 1) SRC.load(id, ziel ?? act); },
+  load(id, deck) { post('/lib', { kind: 'load', val: deck + 1, id }); }, time(on) { post('/ui', { zeit: on ? 'lauf' : 'rest' }); }, layouts: DECK === 'both' ? ['duo', 'quad'] : null,
   back() { post('/lib', { kind: 'back', val: 0 }); }, title(i) { ziel = lib ? null : i; post('/lib', { kind: 'view', val: 0 }); }, openSet(on) { post('/ui', { open: on }); }, put(k, v) { post('/ui', { [k]: v }); } };
-$('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (lib) post('/lib', { kind: 'turn', val: n }); else if (!setOpen) zoomStep(n); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') zoomStep(-1); else if (e.key === 'ArrowDown') zoomStep(1); });
+$('#stage').addEventListener('wheel', e => { e.preventDefault(); const n = Math.sign(e.deltaY); if (lib) post('/lib', { kind: 'turn', val: n }); else if (!setOpen) post('/ui', { zoomstep: n }); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'e' || e.key === 'E') SRC.openSet(!setOpen); else if (e.key === 'ArrowUp') post('/ui', { zoomstep: -1 }); else if (e.key === 'ArrowDown') post('/ui', { zoomstep: 1 }); });
 function tick(now) { advance(now); render(); requestAnimationFrame(tick); }
 paint(); D.forEach(k => { k.msg = { text: 'Starting …', grey: true }; }); build();
 const es = new EventSource('/events'); es.onmessage = e => take(JSON.parse(e.data)); es.onerror = () => { online = false; strip([{ what: 'player', text: 'The player is not running. Start it again.' }]); };
 requestAnimationFrame(tick);
+post('/ui', { screen: DECK || '1' });
 fetch('/status').then(r => r.json()).then(s => { VERSION = s.version || ''; }).catch(() => {});

@@ -362,8 +362,25 @@ void Player::browse_key(Browse::Key k, int v)
     browse_.key(k, v, now);
 }
 
+void Player::screen_key(Browse::Key k, int v) { settings.show(false, 0); std::lock_guard<std::mutex> l(mx); browse_.key(k, v, now_s()); }
+void Player::screen_tap(int no, uint32_t id, bool open)
+{
+    settings.show(false, 0);
+    std::lock_guard<std::mutex> l(mx);
+    browse_.tap(no, id, now_s());
+    if (open && !id) browse_.key(Browse::PRESS, 0, now_s());        // Ordner und Playlists; Tracks lädt nur screen_load
+}
+void Player::screen_load(uint32_t id, int d) { settings.show(false, 0); std::lock_guard<std::mutex> l(mx); browse_.load(id, d, now_s()); }
+void Player::show_settings(bool on)
+{
+    settings.show(on, now_s());
+    std::lock_guard<std::mutex> l(mx);
+    if (on) browse_.close();                    // eins von beiden: sonst verstellt ein Dreh in der Library eine Einstellung
+}
+
 void Player::tick(double now)
 {
+    settings.tick(now);
     mix.par.meter_post = settings.get("pegel") == "nach";
     for (auto& d : deck) d->collect();
     {
@@ -416,7 +433,7 @@ std::string Player::state_json(double now)
         ld += x.on ? "{\"title\":" + jstr(x.title) + ",\"err\":" + (x.err.empty() ? "null" : jstr(x.err)) + ",\"t\":" + num(x.t, 3) + "}" : "null";
     }
     return "{\"connected\":" + std::string(ok ? "true" : "false") + ",\"error\":" + jstr(note) + ",\"alerts\":[" + al + "],\"ddj\":" + (ddj_ok ? "true" : "false") + ",\"master\":" + std::to_string(master_) +
-           ",\"decks\":" + d + "],\"decks_usb\":" + u + "],\"loading\":" + ld + "],\"layer\":[" + std::to_string(layer_[0] + 1) + "," + std::to_string(layer_[1] + 1) + "],\"zoom\":" + std::to_string(zoom_) +
+           ",\"decks\":" + d + "],\"decks_usb\":" + u + "],\"loading\":" + ld + "],\"layer\":[" + std::to_string(layer_[0] + 1) + "," + std::to_string(layer_[1] + 1) + "],\"zoom\":" + std::to_string(settings.zoom()) + ",\"zeit\":" + jstr(settings.get("zeit")) +
            ",\"browse\":{\"open\":" + (browse_.open(now) ? "true" : "false") + ",\"deck\":0,\"seq\":" + std::to_string(browse_.seq()) + "},\"ui\":" + settings.json() + ",\"t\":" + num(now, 4) + ",\"run\":" + std::to_string(run_id_) + "}";
 }
 

@@ -58,6 +58,28 @@ void Browse::key(Key k, int v, double now)
     }
 }
 
+void Browse::tap(int no, uint32_t id, double now)
+{
+    if (now < quiet_ || !open(now) || no < 0) return;
+    if (menu_) msel_ = std::min(no, 1);
+    else if (list_) {
+        if (no >= (int)list_->tracks.size() || (id && list_->tracks[no] != id)) return;     // inzwischen eine andere Liste
+        sel_ = no;
+        if (sel_ < top_ || sel_ >= top_ + ROWS) top_ = std::max(0, sel_ - ROWS / 2);
+    } else if (no < (int)kids().size()) path_.back().sel = no;
+    until_ = now + OPEN_S; w0_ = w1_ = 0;
+    seq_++;
+}
+void Browse::load(uint32_t id, int deck, double now)
+{
+    if (now < quiet_ || !open(now) || menu_ || !list_) return;
+    auto i = std::find(list_->tracks.begin(), list_->tracks.end(), id);
+    if (i == list_->tracks.end()) return;
+    if (list_->tracks[clampv(sel_, 0, (int)list_->tracks.size() - 1)] != id) sel_ = (int)(i - list_->tracks.begin());
+    quiet_ = now + 0.6; until_ = 0; msg_.clear(); seq_++;
+    if (on_load) on_load(deck, id);
+}
+
 std::string Browse::row(uint32_t id, int no, const std::set<uint32_t>& on) const
 {
     const TrackInfo* t = lib_.track(id);

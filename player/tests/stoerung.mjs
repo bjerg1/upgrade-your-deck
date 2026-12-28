@@ -1,5 +1,5 @@
 // Prüft Störungen im laufenden Betrieb ohne DDJ: Controller und Stick ab und an, kaputte Daten, fremde Anfragen, Klicks während eines Umbaus.
-// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...]   Teile: controller klicks library stick server
+// Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...]   Teile: controller library klicks restzeit stick server
 // Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen. Mit WEB und PLAYER prüft man einen anderen Stand.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
@@ -24,7 +24,7 @@ class Rig {      // ein Player mit eigenem Ordner, eigenem Port und auf Wunsch C
   midi(...m) { return this.post('/sim', { midi: m.join('') }); }
   async state() { const r = await fetch(this.U + '/events'), rd = r.body.getReader(); let s = ''; while (!s.includes('\n\n')) s += Buffer.from((await rd.read()).value).toString(); rd.cancel(); return JSON.parse(s.slice(6, s.indexOf('\n\n'))); }
   async browse() { return (await fetch(this.U + '/browse')).json(); }
-  async list() { await this.midi('b64001'); await wait(900); await this.midi('96467f'); return until(async () => (await this.browse()).focus === 'list'); }      // Library auf, erste Playlist
+  async list() { await this.midi('b64001'); await wait(900); if ((await this.browse()).focus !== 'list') await this.midi('96467f'); return until(async () => (await this.browse()).focus === 'list'); }      // Library auf, erste Playlist
   async load(d, row) { await this.list(); if (row) await this.midi(...Array(row).fill('b64001')); await this.midi(d ? '96477f' : '96467f'); const s = await until(async () => { const s = await this.state(); return s.decks[d].track && !s.loading[d] && s; }); await wait(700); return s; }
   async chrome(w = 1024, h = 600) {
     this.cdp = this.port + 500; this.ch = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', `--remote-debugging-port=${this.cdp}`, `--user-data-dir=${join(this.dir, 'chrome')}`, '--no-first-run', `--window-size=${w},${h}`, '--mute-audio', 'about:blank'], { stdio: 'ignore', windowsHide: true });
@@ -37,7 +37,7 @@ class Rig {      // ein Player mit eigenem Ordner, eigenem Port und auf Wunsch C
     await send('Runtime.enable'); await send('Page.enable'); await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await send('Page.bringToFront'); await wait(700);
     const js = async x => (await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true })).result?.result?.value, dir = this.dir;
     const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
-    const at = sel => js(`(e => { if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })(${sel.startsWith('(') || sel.startsWith('[') ? sel : `document.querySelector(${JSON.stringify(sel)})`})`);
+    const at = sel => js(`(e => { if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })(${sel.startsWith('(') ? sel : `document.querySelector(${JSON.stringify(sel)})`})`);
     const page = { errors, js, at, front: () => send('Page.bringToFront'), press: (x, y) => mouse('mousePressed', x, y), release: (x, y) => mouse('mouseReleased', x, y),
       click: async (sel, hold = 60) => { const p = await at(sel); if (!p) return false; await mouse('mousePressed', ...p); await wait(hold); await mouse('mouseReleased', ...p); return true; },
       shot: async f => { await send('Page.bringToFront'); await wait(200); const m = await send('Page.captureScreenshot', { format: 'png' }); if (m.result) writeFileSync(join(dir, f), Buffer.from(m.result.data, 'base64')); } };
@@ -66,6 +66,76 @@ const TEILE = {
       await r.post('/sim', { controller: 'in' }); s = await until(async () => { const s = await r.state(); return !alertOf(s) && s.ddj && s; }, 5000); check(!!s, 'wieder dran: ohne Neustart verbunden, Meldung weg');
       const b1 = (await r.status()).blocks; await wait(400); check((await r.status()).blocks > b1, 'der Ton läuft wieder'); await r.midi('900b7f'); await wait(200); check(!(await r.state()).decks[0].playing, 'die Tasten gehen wieder');
       check(!p.errors.length, 'keine Skriptfehler', p.errors[0] || '');
+    } finally { await r.stop(); }
+  },
+  // Tippen in der Library: die Zeile unter dem Finger bleibt, wo sie ist, und genau sie wird geladen
+  async library() {
+    const r = new Rig('library', 18802); r.plug(A); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.chrome();
+      const p = await r.page(1), sicht = "[...document.querySelectorAll('.row')].map(e => e.querySelector('.t b')?.textContent)", box = "(e => { const r = e.getBoundingClientRect(); return [r.x + 90, r.y + r.height / 2]; })";
+      const tapAt = async (pg, xy) => { await pg.press(...xy); await wait(50); await pg.release(...xy); await wait(350); };
+      let falsch = [], bewegt = 0;
+      for (const n of [7, 0, 3, 6, 1, 7]) {      // auch die Zeilen am Rand, dort rutschte die Liste
+        await r.midi('900c7f', '900c00'); await r.list(); await wait(500); await r.midi(...Array(30).fill('b6407f'), ...Array(12).fill('b64001')); await wait(400);
+        const vor = await p.js(sicht), xy = await p.js(`${box}(document.querySelectorAll('.row')[${n}])`), will = vor[n];
+        await tapAt(p, xy); const nach = await p.js(sicht); if (nach.length && nach.join() !== vor.join()) bewegt++; await tapAt(p, xy);
+        const s = await until(async () => { const s = await r.state(); return s.decks[0].track && !s.loading[0] && !s.browse.open && s; }, 2500); if (!s || s.decks[0].title !== will) falsch.push(`${will} -> ${s ? s.decks[0].title : 'nichts'}`);
+        if (!s && (await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(700);
+      }
+      check(!bewegt, 'die Liste rutscht beim Tippen nicht', `${bewegt} von 6 Mal`); check(!falsch.length, 'zweimal tippen lädt genau diesen Track', falsch.join(', '));
+      // geteiltes Bild: Knöpfe sagen, auf welches Deck
+      const b = await r.page('both', 1280, 720); await r.midi('900c7f', '900c00', '910c7f', '910c00');
+      for (const d of [0, 1]) {
+        await r.list(); await wait(500); const xy = await b.js(`${box}(document.querySelectorAll('.row')[${3 + d}])`), will = (await b.js(sicht))[3 + d]; await tapAt(b, xy); if (!d) await b.shot('geteilt.png');
+        const da = await b.click(`[data-ld="${d}"]`); const s = da && await until(async () => { const s = await r.state(); return s.decks[d].title === will && !s.loading[d] && s; }, 3000); check(!!s, `geteilt: antippen und "Load ${d + 1}" lädt Deck ${d + 1}`, will); if (!s && (await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(900);
+      }
+      // Library und Einstellungen: nie verstellt ein Tipp in der Liste eine Einstellung
+      await p.front(); await r.list(); await wait(400); await r.post('/ui', { open: 'true' }); await wait(300); let s = await r.state(); check(!s.browse.open && s.ui.open, 'Einstellungen auf: Library ist zu');
+      const vorher = JSON.stringify({ ...s.ui, open: 0, si: 0 }); await r.post('/lib', { kind: 'view', val: 0 }); await wait(300); await r.post('/lib', { kind: 'tap', val: 2 }); await r.post('/lib', { kind: 'load', val: 1 }); await r.post('/lib', { kind: 'back', val: 0 }); await wait(300); s = await r.state();
+      check(JSON.stringify({ ...s.ui, open: 0, si: 0 }) === vorher && !s.ui.open, 'Tippen in der Library ändert keine Einstellung');
+      check(!p.errors.length && !b.errors.length, 'keine Skriptfehler', [...p.errors, ...b.errors][0] || '');
+    } finally { await r.stop(); }
+  },
+  // Knöpfe, Layout und gemeinsame Werte; Klicks, während das Bild neu gebaut wird
+  async klicks() {
+    const r = new Rig('klicks', 18803); r.plug(A); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.chrome(); await r.midi('b0137f', 'b1137f'); await r.load(0, 0); await r.midi('900b7f');
+      const p = await r.page(1), held = async (sel, umbau) => { const xy = await p.at(sel); if (!xy) return false; await p.press(...xy); await wait(60); await umbau(); await wait(120); await p.release(...xy); await wait(300); return true; };
+      await held('.head', () => p.js('build()')); check((await r.state()).browse.open, 'Titel gedrückt, Bild neu gebaut: Library geht trotzdem auf'); await wait(300);
+      const f0 = (await r.browse()).focus; await held('.lh', () => p.js('drawLib()')); check(f0 === 'list' && (await r.browse()).focus === 'tree', 'Kopfzeile gedrückt, Liste neu gezeichnet: Zurück zählt', f0); if ((await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(300);
+      const t = () => p.js("document.querySelector('.tl').textContent"), t0 = await t(); await held('.time', () => wait(250)); check(await t() !== t0, 'Klick auf die laufende Zeit schaltet um', await t());
+      await r.post('/ui', { open: 'true' }); await wait(300); const knopf = v => `(() => [...document.querySelectorAll('.sg button')].find(b => b.dataset.v === '${v}'))()`;
+      await held(knopf('vor'), () => p.js('build()')); check((await r.state()).ui.pegel === 'vor', '"Level meters": Before fader wirkt', (await r.state()).ui.pegel); await held(knopf('nach'), () => wait(1)); check((await r.state()).ui.pegel === 'nach', 'und zurück');
+      await r.post('/ui', { phase: 'block' }); await r.post('/ui', { look: 2 }); await wait(200); check((await r.state()).ui.phase === 'block', 'Design noch einmal gewählt: das Phasemeter bleibt', (await r.state()).ui.phase); await r.post('/ui', { open: 'false', phase: 'spur' });
+      // zweites Fenster: Zoom und Zeitanzeige gelten für beide und überleben das Neuladen
+      const q = await r.page(2), zz = async () => [await p.js('zoom'), await q.js('zoom')]; const z0 = await zz(); await p.js("document.querySelector('#stage').dispatchEvent(new WheelEvent('wheel', { deltaY: 1, bubbles: true, cancelable: true }))"); await wait(300); const z1 = await zz(); check(z1[0] === z1[1] && z1[0] !== z0[0], 'Zoom läuft links und rechts gleich', `${z0} -> ${z1}`);
+      await q.js('location.reload()'); await wait(1200); await p.front(); const z2 = await zz(); check(z2[1] === z1[0] && await q.js("document.querySelector('.tl').textContent") === await t(), 'nach dem Neuladen gleich: Zoom und Zeitanzeige', z2.join());
+      await r.midi('b66401'); await wait(300); const z3 = await zz(); check(z3[0] === z3[1] && z3[0] < z2[0], 'SHIFT+BROWSE am Controller: beide näher heran', z3.join());
+      await wait(500); const datei = readFileSync(join(r.dir, 'daten', 'settings.txt'), 'utf8'); check(/zoom=\d/.test(datei) && /zeit=lauf/.test(datei), 'steht in settings.txt');
+      check(!p.errors.length && !q.errors.length, 'keine Skriptfehler', [...p.errors, ...q.errors][0] || '');
+    } finally { await r.stop(); }
+    // Layout auf einem Bildschirm für beide Seiten: jeder angebotene Knopf zeigt danach genau sich selbst
+    const o = new Rig('layout', 18804); o.plug(A); await o.start();
+    try {
+      await o.chrome(1280, 720); const p = await o.page('both', 1280, 720); await o.post('/ui', { open: 'true' }); await wait(400); const all = await p.js("[...document.querySelectorAll('.sr')].find(r => /Layout/.test(r.textContent)).querySelectorAll('button').length"), falsch = [];
+      for (let i = 0; i < all; i++) { const k = `[...[...document.querySelectorAll('.sr')].find(r => /Layout/.test(r.textContent)).querySelectorAll('button')]`, n = await p.js(k + `[${i}].textContent`); await p.click(`(() => ${k}[${i}])()`); await wait(350); const nun = await p.js(k + ".filter(b => b.classList.contains('cur')).map(b => b.textContent).join()"); if (nun !== n) falsch.push(`${n} -> ${nun}`); }
+      check(!falsch.length, 'Layout springt nicht auf etwas anderes', falsch.join(', ') || `${all} Möglichkeiten`);
+      await o.post('/ui', { open: 'false', view: 'duo' }); await o.midi('96687f'); await wait(300); check(await p.js('view') === 'quad', 'SHIFT+VIEW wechselt sichtbar'); await o.midi('96687f'); await wait(300); check(await p.js('view') === 'duo', 'und zurück');
+    } finally { await o.stop(); }
+  },
+  // die letzten 30 Sekunden: die Zeit bleibt lesbar
+  async restzeit() {
+    const r = new Rig('restzeit', 18805); r.plug(A); await r.start();
+    try {
+      await until(async () => (await r.state()).connected); await r.chrome(); await r.midi('b0137f'); await r.load(0, 0); await r.midi('900b7f'); await r.midi('90717f'); await until(async () => (await r.state()).decks[0].time > 35, 15000); await r.midi('907100');
+      const p = await r.page(1);
+      for (const [v, sel] of [['solo', '.warn .time'], ['duo', '.warn .time'], ['quad', '.warn .time'], ['solo', '.fd.warn .r']]) {
+        await r.post('/ui', { view: v }); if (sel.startsWith('.fd')) await r.post('/lib', { kind: 'view', val: 0 }); await wait(300);
+        const x = JSON.parse(await p.js(`(async () => { let lo = 1, n = 0, rahmen = new Set(); const t0 = performance.now(); while (performance.now() - t0 < 1300) { await new Promise(requestAnimationFrame); const e = document.querySelector('${sel}'); if (!e) continue; n++; lo = Math.min(lo, +getComputedStyle(e).opacity); for (const q of ['.warn', '.warn .bar', '.warn .info', '.fd.warn']) { const w = document.querySelector(q); if (w) rahmen.add(getComputedStyle(w, '::after').opacity); } } return JSON.stringify({ lo, n, blinkt: rahmen.size > 1 }); })()`));
+        check(x.n > 10 && x.lo === 1 && x.blinkt, `letzte 30 s, ${sel.startsWith('.fd') ? 'Library' : v}: Zeit immer voll sichtbar, nur der Rahmen blinkt`, JSON.stringify(x)); await p.shot(`rest-${v}${sel.startsWith('.fd') ? '-library' : ''}.png`);
+      }
     } finally { await r.stop(); }
   },
 };

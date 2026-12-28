@@ -55,7 +55,12 @@ public:
     void fast_search(int d, int dir) { fast_[d] = dir; }            // gedrückt halten: schnell vor oder zurück
     double fx_bpm(double now);                  // Tempo, das für die Beat FX gilt
     void browse_key(Browse::Key k, int val);
-    void zoom_step(int n) { zoom_ += n; }
+    // Maus und Touch auf den Screens; dafür zählt nur, was dort steht, nie ein offenes Einstellungsfenster
+    void screen_key(Browse::Key k, int val);
+    void screen_tap(int no, uint32_t id, bool open);
+    void screen_load(uint32_t id, int d);
+    void show_settings(bool on);
+    void zoom_step(int n) { settings.zoom_step(-n); }       // nach rechts = hinein
     void toggle_view() { settings.toggle_view(); }
     void set_layer(int side, int d) { layer_[side] = d; }           // side 0/1, d = Decknummer 0..3
     int layer(int side) const { return layer_[side]; }
@@ -106,7 +111,7 @@ private:
     std::vector<std::string> refused_;          // Tracks, deren Dateien anders aufgebaut sind (nur Ladefaden)
     std::vector<HotEdit> hot_edits_;            // gedrückt, aber vom Audiofaden noch nicht ausgeführt
     std::atomic<bool> sync_on_[DECKS]{}, key_on_[DECKS]{};
-    std::atomic<int> layer_[2], master_{0}, zoom_{0};
+    std::atomic<int> layer_[2], master_{0};
     std::atomic<int> fast_[DECKS]{};
     std::vector<uint32_t> list_[DECKS];         // Playlist, aus der das Deck geladen wurde
     std::deque<Job> jobs_;

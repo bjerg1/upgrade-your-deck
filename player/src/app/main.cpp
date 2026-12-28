@@ -286,14 +286,18 @@ int main()
         if (p == "/lib") {
             std::string k = json_field(b, "kind");
             int v = atoi(json_field(b, "val").c_str());
+            const uint32_t id = (uint32_t)strtoul(json_field(b, "id").c_str(), nullptr, 10);
             if (k == "turn") pl.browse_key(Browse::TURN, v);
-            else if (k == "load") pl.browse_key(Browse::PRESS, clampv(v, 1, 4));
-            else if (k == "back") pl.browse_key(Browse::BACK, 0);
-            else if (k == "view") pl.browse_key(Browse::VIEW, 0);
+            else if (k == "tap" || k == "open") pl.screen_tap(v, id, k == "open");
+            else if (k == "load" && id) pl.screen_load(id, clampv(v, 1, 4));
+            else if (k == "back") pl.screen_key(Browse::BACK, 0);
+            else if (k == "view") pl.screen_key(Browse::VIEW, 0);
         } else if (p == "/ui") {
             std::string o = json_field(b, "open");
-            if (!o.empty()) pl.settings.show(o == "true", now);
-            for (const char* k : {"look", "theme", "farbe", "wave", "phase", "phase2", "ms", "view"}) { std::string v = json_field(b, k); if (!v.empty()) pl.settings.set(k, v, now); }
+            if (!o.empty()) pl.show_settings(o == "true");
+            if (std::string w = json_field(b, "screen"); !w.empty()) pl.settings.screen(w);
+            if (int z = atoi(json_field(b, "zoomstep").c_str())) pl.settings.zoom_step(z);
+            for (auto& k : Settings::keys()) { std::string v = json_field(b, k); if (!v.empty()) pl.settings.set(k, v, now); }
         } else if (p == "/quit") g_quit = true;
         else if (p == "/sim" && dry) {          // Tests ohne DDJ: Nachrichten einspeisen, als kämen sie vom Gerät
             if (std::string c = json_field(b, "controller"); !c.empty()) plugged = c == "in";
@@ -424,6 +428,7 @@ int main()
         Sleep(20);
     }
     say("Player stopped");
+    pl.settings.tick(now_s() + 9);              // was gerade erst verstellt wurde, noch sichern
     for (int i = 0; i < 250 && !link_done; i++) Sleep(10);      // hängt der Treiber, nicht darauf warten
     if (link_done) linker.join(); else linker.detach();
     clock.join();
