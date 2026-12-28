@@ -26,7 +26,7 @@ Set-Content -LiteralPath $info -Encoding ascii @"
 [assembly: System.Reflection.AssemblyFileVersion("$number.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
 "@
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ "/out:$stage\Upgrade Your Deck.exe" "/win32icon:$dir\app\icon.ico" "/win32manifest:$dir\app\app.manifest" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$stage\Microsoft.Web.WebView2.Core.dll" "/r:$stage\Microsoft.Web.WebView2.WinForms.dll" "$dir\app\launcher.cs" "$dir\app\guide.cs" "$dir\app\checks.cs" "$dir\app\screens.cs" $info
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ "/out:$stage\Upgrade Your Deck.exe" "/win32icon:$dir\app\icon.ico" "/win32manifest:$dir\app\app.manifest" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$stage\Microsoft.Web.WebView2.Core.dll" "/r:$stage\Microsoft.Web.WebView2.WinForms.dll" "$dir\app\launcher.cs" "$dir\app\guide.cs" "$dir\app\choices.cs" "$dir\app\checks.cs" "$dir\app\screens.cs" $info
 if ($LASTEXITCODE) { exit 1 }
 & $iscc /Qp "/DVersion=$version" "/DNumber=$number" "/DStage=$stage" "/O$Out" "$PSScriptRoot\setup.iss"
 if ($LASTEXITCODE) { exit 1 }

@@ -2,17 +2,23 @@
 // One situation at a time, in the order in which things are plugged in. The words and pictures for each one are in ui\guide.js. C# 5 only.
 using System;
 public class Facts {
-  public bool Exe = true, Rekordbox, Driver = true, Chrome = true, Mirror, Lid;      // Lid: closing the laptop puts it to sleep
+  public bool Exe = true, Rekordbox, Driver = true, Chrome = true, Mirror, Lid, Here, New;      // Lid: closing the laptop puts it to sleep. Here: the laptop is closed and this window is on one of the deck screens. New: there are screens nobody has chosen for yet
   public string Controller = "", Other = "", Stick = "";      // Stick: "ok", "empty" (nothing exported) or "" (none)
   public int Extra = 2;      // screens besides the one people work on
-  public string Saved = "";      // the remembered choice, if all its screens are there: "two", "one", "laptop" or ""
-  public bool On, Sound; public int Playing; public string Version = "", Error = "", Lost = "";      // the running player. Lost: "left" or "right"
+  public string Saved = "";      // the choice that counts for these screens: "two", "one", "laptop" or "" if it has to be asked
+  public bool On, Sound; public int Playing; public string Version = "", Error = "", Lost = "";      // the running player. Lost: "left", "right" or "both" (one screen for both sides)
 }
 public class Guide {
   public string Version = "";      // of this program
   public bool First, LidOk, FullOk;      // remembered between starts
-  public bool Pick, Change, LaptopOnly, OneOnly, NoStick, AskStop, Full, Failed; public string Busy = "", PickSide = "";
+  public bool Pick, Change, NoStick, AskStop, Full, Failed; public string Busy = "", PickSide = "";
   bool had, gone; double since = -1, hello = -1, quiet = -1;
+  // Does the choice from last time still count? Every combination of screens has its own answer (same), like Windows does it itself.
+  // Somebody who tried it on the laptop first and then connects screens is asked. Closing the laptop or a TV on top of two deck screens changes nothing.
+  public static string Choice(string saved, bool gone, bool same, int extra) { return saved == "" || gone || !same && (saved == "laptop" && extra > 0 || saved == "one" && extra > 1) ? "" : saved; }
+  // On which screen do people work? The one in the laptop. Without it the main screen or the largest one, but never a small deck screen: then the laptop is closed and there is none (-1).
+  public static int Work(System.Collections.Generic.List<int[]> at, int builtIn) {
+    if (builtIn >= 0 || at.Count == 1) return Math.Max(0, builtIn); int big = -1; for (int i = 0; i < at.Count; i++) { if (at[i][2] <= 1366 && at[i][3] <= 800) continue; if (at[i][0] == 0 && at[i][1] == 0) return i; if (big < 0 || at[i][2] * at[i][3] > at[big][2] * at[big][3]) big = i; } return big; }
   // now: seconds, from any start
   public string Next(Facts f, double now) {
     if (hello < 0) hello = now; if (First && now - hello < 1.8) return "hello";
@@ -25,7 +31,7 @@ public class Guide {
       if (Change) return Screens(f);
       // the player opens the sound again by itself, but not the buttons and wheels
       if (f.Sound && gone) return "again";
-      if (f.Sound) return f.Lost == "left" ? "lostLeft" : f.Lost == "right" ? "lostRight" : "live";
+      if (f.Sound) return f.Lost == "left" ? "lostLeft" : f.Lost == "right" ? "lostRight" : f.Lost == "both" ? "lostOne" : f.New ? "newScreens" : "live";
       if (now - quiet < 7 && f.Error == "") return had ? "live" : "starting";
       if (f.Controller == "" && had) gone = true;
       return f.Controller == "" ? "lost" : "silent";
@@ -38,10 +44,10 @@ public class Guide {
     if (!f.Driver) return "driver";
     if (!f.Chrome) return "chrome";
     if (Failed) return "failed";
-    if (Change || f.Saved == "" || f.Saved == "laptop" && f.Extra > 0 && !LaptopOnly) return Screens(f);
+    if (Change || f.Saved == "") return Screens(f);
     if (f.Stick == "" && !NoStick) return "stick";
     if (f.Stick == "empty" && !NoStick) return "empty";
-    if (f.Lid && !LidOk && f.Saved != "laptop") return "lid";
+    if (f.Lid && !LidOk && !f.Here && f.Saved != "laptop") return "lid";
     return Full ? "full" : "ready";
   }
   public void KeepGoing() { gone = false; }
@@ -49,6 +55,7 @@ public class Guide {
     if (f.Mirror) return "mirror";
     if (f.Extra == 0) { Pick = false; return "noScreen"; }
     if (f.Extra == 1) { Pick = false; return "oneScreen"; }
+    if (f.Here) { Pick = false; return "assignHere"; }
     return Pick ? PickSide == "right" ? "pickRight" : "pickLeft" : "assign";
   }
 }

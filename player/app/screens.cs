@@ -55,6 +55,11 @@ public class Screens {
     SetWindowPos(h, (IntPtr)(top ? -1 : -2), m[0], m[1], m[2], m[3], 0x30); SetThreadDpiAwarenessContext(old); return true; }
   [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint f, out uint p, out uint m);
   [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint f, ref uint p, byte[] pa, ref uint m, byte[] ma, IntPtr t);
+  [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(byte[] p);
+  // the fixed name of the screen that is built into the laptop, or "" when the laptop is closed or this is a desktop computer
+  public static string BuiltIn() { uint p, m; if (GetDisplayConfigBufferSizes(2, out p, out m) != 0) return ""; var pa = new byte[p * 72]; var ma = new byte[m * 64]; if (QueryDisplayConfig(2, ref p, pa, ref m, ma, IntPtr.Zero) != 0) return "";
+    for (int i = 0; i < p; i++) { uint how = BitConverter.ToUInt32(pa, i * 72 + 36); if (how != 0x80000000 && how != 11 && how != 13 && how != 6) continue;      // internal, embedded DisplayPort, embedded UDI, LVDS
+      var q = new byte[420]; q[0] = 2; BitConverter.GetBytes(420).CopyTo(q, 4); Array.Copy(pa, i * 72 + 20, q, 8, 12); if (DisplayConfigGetDeviceInfo(q) == 0) return System.Text.Encoding.Unicode.GetString(q, 164, 256).Split('\0')[0]; } return ""; }
   // does Windows show the same picture on two screens? Then two connected screens share one picture source
   public static bool Mirrored() { uint p, m; if (GetDisplayConfigBufferSizes(2, out p, out m) != 0) return false; var pa = new byte[p * 72]; var ma = new byte[m * 64]; if (QueryDisplayConfig(2, ref p, pa, ref m, ma, IntPtr.Zero) != 0) return false;
     var seen = new HashSet<string>(); for (int i = 0; i < p; i++) if (!seen.Add(BitConverter.ToString(pa, i * 72, 12))) return true; return false; }

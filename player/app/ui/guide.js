@@ -8,7 +8,7 @@ const send = (what, more) => host ? host.postMessage({ do: what, ...more }) : co
 const ALL = { laptop: 1, stick: 1, controller: 1, left: 1, right: 1 }, ONLY = (...n) => Object.fromEntries(Object.keys(ALL).map(k => [k, n.includes(k) ? 1 : 'quiet']));
 const NAMES = 'DDJ-1000 or DDJ-FLX10';
 const S = {
-  hello: { say: "Let's plug it all in.", more: '', parts: { laptop: 1, stick: 0, controller: 0, left: 0, right: 0 }, view: 'all' },
+  hello: { say: "Let's plug it all in.", more: 'Free and open source. Made by a DJ, for DJs.', parts: { laptop: 1, stick: 0, controller: 0, left: 0, right: 0 }, view: 'all' },
   controller: { say: 'Plug in your controller.', more: NAMES + ', with its USB cable.', parts: { laptop: 1, stick: 'quiet', controller: 'ghost', left: 'quiet', right: 'quiet' }, view: 'all' },
   controllerWait: { say: 'Still nothing?', more: 'Check the power switch on the back. Then try another cable or USB port.', parts: { laptop: 1, stick: 'quiet', controller: 'ghost', left: 'quiet', right: 'quiet' }, view: 'controller' },
   foreign: { say: d => `Your ${d.other} isn't supported yet.`, more: 'Right now it works with the ' + NAMES + '. Tell me which one you have.', act: [['Tell me', 'tell']], parts: { ...ONLY('laptop'), controller: 'quiet' }, view: 'all' },
@@ -19,12 +19,13 @@ const S = {
   assign: { say: 'Is L on the left?', more: 'Look at your real screens. Upside down? Click it here and it turns.', act: d => [['Looks right', 'ok'], ['Swap L and R', 'swap'], ...(d.extra > 2 ? [['Other screens', 'pick']] : [])], parts: { ...ONLY('controller', 'left', 'right') }, view: 'screens', deck: { left: 'L', right: 'R' } },
   pickLeft: { say: 'Click your left screen.', more: 'The real one. Move the mouse over to it and click.', act: [['Back', 'unpick']], parts: { ...ONLY('left', 'controller') }, view: 'screens', deck: { left: 'here' } },
   pickRight: { say: 'Now the right one.', more: 'Move the mouse over to it and click.', act: [['Back', 'unpick']], parts: { ...ONLY('left', 'right', 'controller') }, view: 'screens', deck: { left: 'L', right: 'here' } },
+  assignHere: { say: 'Which screen is this?', more: "Your laptop is closed, so I'm asking right here.", act: [['The left one', 'hereLeft'], ['The right one', 'hereRight']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'L', right: 'R' } },
   mirror: { say: 'Both show the same.', more: 'Windows copies one picture to both screens. I can change that for you.', act: [['Fix it', 'extend']], parts: ONLY('left', 'right'), view: 'screens', deck: { left: 'L', right: 'L' } },
   stick: { say: 'Got your USB stick?', more: 'The one with your playlists from rekordbox. You can plug it in later too.', act: [['Start without', 'later']], parts: { ...ALL, stick: 'ghost' }, view: 'stick', deck: { left: 'deck', right: 'deck' } },
   empty: { say: 'No playlists on this stick.', more: 'In rekordbox, right-click a playlist and choose Export Playlist.', act: [['Start without', 'later']], parts: ONLY('stick', 'laptop'), view: 'stick' },
   lid: { say: 'Closing the laptop stops the music.', more: 'Windows goes to sleep then. Set the lid to "Do nothing", or just leave it open.', act: [['Change that', 'lid'], ['Leave it open', 'later']], parts: { ...ALL, stick: 1 }, view: 'all', film: 'lid', deck: { left: 'deck', right: 'deck' } },
   ready: { say: 'Ready.', more: '', act: [['Play', 'start'], ['Change screens', 'screens']], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' }, spin: .35 },
-  full: { say: d => d.saved === 'one' ? 'The decks fill the screen.' : 'The decks fill both screens.', more: 'This window stays here. Quit brings everything back.', act: [['Got it', 'start']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'deck', right: 'deck' } },
+  full: { say: d => d.saved === 'one' ? 'The decks fill the screen.' : 'The decks fill both screens.', more: d => d.here ? 'This window hides behind them. Open the laptop and it comes back.' : 'This window stays here. Quit brings everything back.', act: [['Got it', 'start']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'deck', right: 'deck' } },
   starting: { say: 'Here we go.', more: '', parts: ALL, view: 'screens', deck: { left: 'run', right: 'run' }, spin: 1 },
   live: { say: "You're live.", more: '', act: [['Quit', 'quit'], ['Change screens', 'screens']], parts: ALL, view: 'live', deck: { left: 'run', right: 'run' }, spin: 1 },
   silent: { say: 'No sound yet.', more: d => d.error || 'Pull the USB cable out, plug it back in and try again.', act: [['Try again', 'again'], ['Report it', 'tell']], parts: ONLY('controller'), view: 'controller' },
@@ -32,15 +33,22 @@ const S = {
   again: { say: "Controller's back.", more: 'Start again, so that every button works.', act: [['Start again', 'again'], ['Keep going', 'keep']], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' } },
   lostLeft: { say: 'Left screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, left: 'ghost' }, view: 'screens', deck: { right: 'run' }, spin: 1 },
   lostRight: { say: 'Right screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, right: 'ghost' }, view: 'screens', deck: { left: 'run' }, spin: 1 },
+  lostOne: { say: 'Screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, left: 'ghost', right: 'quiet' }, view: 'screens', spin: 1 },
+  newScreens: { say: d => d.saved === 'two' ? 'Both screens are back.' : 'New screen, nice.', more: 'Want the decks on there? The music keeps playing.', act: [['Put them there', 'decks'], ['Leave it', 'stay']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'L', right: 'R' }, spin: 1 },
   stop: { say: 'Stop the music?', more: '', act: [['Keep playing', 'back'], ['Stop', 'stop']], parts: ALL, view: 'live', deck: { left: 'run', right: 'run' }, spin: .5 },
   stopping: { say: 'See you.', more: '', parts: { ...ALL }, view: 'all' },
   old: { say: 'An older version is running.', more: 'Quit it once, then the new one can start.', act: [['Quit', 'quit']], parts: ALL, view: 'live', deck: { left: 'run', right: 'run' }, spin: 1 },
   failed: { say: "That didn't work.", more: 'Try again. If it stays like this, send me the log file.', act: [['Try again', 'start'], ['Show the log', 'log']], parts: { ...ALL }, view: 'all' },
   broken: { say: "Something's missing.", more: 'A file of the program is gone. Install it again, your settings stay.', act: [['Download', 'download']], parts: ONLY('laptop'), view: 'laptop' },
   chrome: { say: 'Chrome is missing.', more: 'It shows the decks on your screens.', act: [['Get Chrome', 'chrome']], parts: ONLY('laptop'), view: 'laptop', lap: 'chrome' },
+  // only on a Mac, for the version to come. What each model can do is in Apple's technical data, nothing of this was tried on a real Mac yet
+  macOne: { say: 'Your Mac runs one screen.', more: d => `That's all a ${d.mac || 'MacBook Air M2'} can do. One is enough, it can show both sides.`, act: [['Use just this one', 'one']], parts: { ...ALL, right: 'quiet', stick: 'quiet' }, view: 'screens', deck: { left: 'both' } },
+  macLid: { say: 'Close the lid for two screens.', more: d => `A ${d.mac || 'MacBook Air M3'} needs that, plus power, a mouse and a keyboard.`, act: [['Use one screen', 'one']], parts: { ...ALL, right: 'ghost', stick: 'quiet' }, view: 'all', deck: { left: 'both' } },
+  macAdapter: { say: 'One adapter per screen.', more: 'USB-C to HDMI, each in its own port. If your Mac has HDMI, one screen goes straight in there.', act: [['Use the laptop instead', 'laptop']], parts: { ...ALL, left: 'ghost', right: 'ghost', stick: 'quiet' }, view: 'screens' },
+  macHub: { say: 'Both show the same.', more: 'Hubs with two HDMI ports often do that on a Mac. Use one adapter per screen.', act: [['Use it like this', 'one']], parts: ONLY('left', 'right'), view: 'screens', deck: { left: 'L', right: 'L' } },
 };
 
-const FONT = (g, w = 680) => `${w} ${g}px Mona, "Segoe UI"`; let seenExtra, sc, cur = '', data = { name: 'DDJ-1000', other: 'DDJ-400' }, turned = { left: 0, right: 0 };
+const FONT = (g, w = 680) => `${w} ${g}px ${getComputedStyle(document.documentElement).getPropertyValue('--font')}`; let seenExtra, sc, cur = '', data = { name: 'DDJ-1000', other: 'DDJ-400' }, turned = { left: 0, right: 0 };
 
 // ---- pictures on the displays ----
 const back = (x, c, col = '#0a0b0c') => { x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); };
@@ -96,7 +104,7 @@ async function lidFilm(id) {      // what happens when the laptop is closed: the
 function swap() { if (calm.matches || !sc) return; sc.swap.set(1); sc.wake(); sc.swap.go(0, 1000, 'inout', 60); }
 function act(a) {
   if (a === 'swap') swap();
-  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', again: 'starting', keep: 'live' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
+  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting', keep: 'live' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
   send(a);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });

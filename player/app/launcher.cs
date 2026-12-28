@@ -2,7 +2,7 @@
 // The picture is a page of its own (app\ui), drawn by WebView2, the browser part that comes with Windows. guide.cs decides what is shown, this file finds the facts and does what is clicked.
 // It does not play anything itself. Starting and quitting are done by start.ps1 and stop.ps1, so the ZIP and the installed version behave the same.
 // C# 5 only, compiled by installer\build-installer.ps1 with the compiler that comes with Windows.
-using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Text; using System.IO; using System.Net; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Web.Script.Serialization; using System.Windows.Forms; using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Text; using System.IO; using System.Net; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions; using System.Threading; using System.Web.Script.Serialization; using System.Windows.Forms; using Microsoft.Web.WebView2.Core; using Microsoft.Web.WebView2.WinForms;
 static class Program {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
@@ -29,28 +29,28 @@ class Sign : Form {
     float px = Word.Length < 2 ? Math.Min(ClientSize.Height * .72f, ClientSize.Width * .5f) : Math.Min(ClientSize.Height * .3f, ClientSize.Width * 1.3f / Word.Length); e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
     using (var f = new Font("Segoe UI Semibold", Math.Max(12, px), FontStyle.Regular, GraphicsUnit.Pixel)) using (var b = new SolidBrush(ForeColor)) using (var s = new StringFormat(StringFormatFlags.NoWrap)) { s.Alignment = s.LineAlignment = StringAlignment.Center; e.Graphics.DrawString(Word, f, b, ClientRectangle, s); } }
 }
-class Place { public string Id; public int[] At; public bool Mine; }      // one connected screen. Mine: the one this window is on, where people work
+class Place { public string Id; public int[] At; public bool Mine; }      // one connected screen. Mine: the one in the laptop, where people work
 class Window : Form {
   [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
   const string REPO = "https://github.com/fourfourdev/upgrade-your-deck", HOST = "start.example";      // .example never exists on the internet: the page can only come from the folder
-  static readonly Color GREY = Color.FromArgb(220, 220, 220);
-  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, file, memo; readonly WebView2 view = new WebView2(); readonly Guide guide = new Guide(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, memo; readonly Color back; readonly Choices choices; readonly WebView2 view = new WebView2(); readonly Guide guide = new Guide(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
   readonly AutoResetEvent look = new AutoResetEvent(false); readonly List<Sign> signs = new List<Sign>(); readonly Stopwatch clock = Stopwatch.StartNew(); readonly string[] pair = { "", "" };      // the chosen left and right screen
-  volatile bool closing; bool page; Facts facts; string driver = "", shown = "", now = ""; long blocks = -1; List<Place> all = new List<Place>();
+  volatile bool closing; bool page, hidden, wasHere; Facts facts; string driver = "", shown = "", now = ""; long blocks = -1; List<Place> all = new List<Place>();
   public Window() {
-    data = File.Exists(Path.Combine(dir, "installed.txt")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Upgrade Your Deck") : Path.Combine(dir, "data"); file = Path.Combine(data, "screens.json"); memo = Path.Combine(data, "start-window.txt");
+    data = File.Exists(Path.Combine(dir, "installed.txt")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Upgrade Your Deck") : Path.Combine(dir, "data"); choices = new Choices(data); memo = Path.Combine(data, "start-window.txt");
     int port; if (!int.TryParse(Environment.GetEnvironmentVariable("UYD_PORT"), out port)) port = 8790; url = "http://127.0.0.1:" + port;
-    guide.Version = Read(Path.Combine(dir, "VERSION")).Trim(); string old = Read(memo); guide.First = old == ""; guide.LidOk = old.Contains("lid"); guide.FullOk = old.Contains("full"); guide.LaptopOnly = old.Contains("laptop");
+    guide.Version = Read(Path.Combine(dir, "VERSION")).Trim(); string old = Read(memo); guide.First = old == ""; guide.LidOk = old.Contains("lid"); guide.FullOk = old.Contains("full");
+    Match b = Regex.Match(Read(Path.Combine(dir, "app", "ui", "look.css")), @"--back:\s*#([0-9a-fA-F]{6})"); back = Color.FromArgb(255, Color.FromArgb(b.Success ? Convert.ToInt32(b.Groups[1].Value, 16) : 0xDCDCDC));      // the whole look is in look.css
     float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; Rectangle w = Screen.PrimaryScreen.WorkingArea;
-    Text = Program.TITLE; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); BackColor = GREY; AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
+    Text = Program.TITLE; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); BackColor = back; AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
     MinimumSize = new Size((int)Math.Min(900 * k, w.Width), (int)Math.Min(600 * k, w.Height)); Size = new Size((int)Math.Min(1280 * k, w.Width * .94), (int)Math.Min(800 * k, w.Height * .94));
-    view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = GREY; Controls.Add(view);
-    HandleCreated += delegate { int c = 0xDCDCDC; DwmSetWindowAttribute(Handle, 35, ref c, 4); };      // the title bar in the same grey, Windows 11
-    Shown += delegate { Open(); }; FormClosing += delegate { closing = true; look.Set(); Signs(""); };
+    view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = back; Controls.Add(view);
+    HandleCreated += delegate { int c = back.R | back.G << 8 | back.B << 16; DwmSetWindowAttribute(Handle, 35, ref c, 4); };      // the title bar in the same colour, Windows 11
+    Shown += delegate { Open(); }; FormClosing += delegate { closing = true; look.Set(); Signs(""); }; Activated += delegate { if (wasHere) TopMost = true; };
   }
   static string Read(string f) { try { return File.ReadAllText(f); } catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; } }
-  void Remember() { try { Directory.CreateDirectory(data); File.WriteAllText(memo, "seen" + (guide.LidOk ? " lid" : "") + (guide.FullOk ? " full" : "") + (guide.LaptopOnly ? " laptop" : "")); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+  void Remember() { try { Directory.CreateDirectory(data); File.WriteAllText(memo, "seen" + (guide.LidOk ? " lid" : "") + (guide.FullOk ? " full" : "")); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
   protected override void WndProc(ref Message m) {
     if (m.Msg == 0x219 || m.Msg == 0x7E) look.Set();      // something was plugged in or out: look at once
     if (m.Msg == 0x2E0) { var r = (int[])Array.CreateInstance(typeof(int), 4); Marshal.Copy(m.LParam, r, 0, 4); MinimumSize = Size.Empty; SetBounds(r[0], r[1], r[2] - r[0], r[3] - r[1]); }      // moved to a screen with another scale
@@ -82,47 +82,56 @@ class Window : Form {
       look.WaitOne(2000);
     }
   }
+  Dictionary<string, object> Status(int ms) {
+    var q = (HttpWebRequest)WebRequest.Create(url + "/status"); q.Timeout = ms; q.Proxy = null; q.KeepAlive = false; using (var a = q.GetResponse()) using (var r = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) return new JavaScriptSerializer().DeserializeObject(r.ReadToEnd()) as Dictionary<string, object>; }
+  // asked right before the music would stop: the last look can be some seconds old
+  int PlayingNow() { try { object v; var s = Status(700); return s != null && s.TryGetValue("playing", out v) ? Convert.ToInt32(v) : 0; } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } return facts.Playing; }
   Facts Look() {
     var f = new Facts(); try {
-      var q = (HttpWebRequest)WebRequest.Create(url + "/status"); q.Timeout = 1500; q.Proxy = null; q.KeepAlive = false; string t; using (var a = q.GetResponse()) using (var r = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) t = r.ReadToEnd();
-      var s = json.DeserializeObject(t) as Dictionary<string, object>; if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
+      var s = Status(1500); if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
         if (s.TryGetValue("playing", out v)) f.Playing = Convert.ToInt32(v); if (s.TryGetValue("version", out v)) f.Version = v as string ?? ""; if (s.TryGetValue("error", out v)) f.Error = v as string ?? ""; }
     } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } if (!f.On) blocks = -1;
     foreach (Check c in Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true)) { bool stop = c.State == "stop"; switch (c.Id) {
         case "app": f.Exe &= !stop; break; case "rekordbox": f.Rekordbox = stop; break; case "controller": if (stop) f.Other = c.Name; else f.Controller = c.Name; break;
         case "driver": f.Driver = !stop; if (c.Link != null) driver = c.Link; break; case "chrome": f.Chrome = !stop; break; case "stick": f.Stick = c.State == "ok" ? "ok" : Checks.AnyStick() ? "empty" : ""; break; case "lid": f.Lid = true; break; } }
     f.Mirror = Screens.Mirrored();
-    // for tests without any hardware, for example UYD_FACTS=Controller=DDJ-1000;Driver=True;Stick=ok
-    foreach (string p in (Environment.GetEnvironmentVariable("UYD_FACTS") ?? "").Split(';')) { int i = p.IndexOf('='); var x = i < 0 ? null : typeof(Facts).GetField(p.Substring(0, i)); if (x != null) x.SetValue(f, Convert.ChangeType(p.Substring(i + 1), x.FieldType)); }
+    Pretend(f);
     return f;
   }
+  // for tests without any hardware, for example UYD_FACTS=Controller=DDJ-1000;Driver=True;Stick=ok
+  static void Pretend(Facts f) { foreach (string p in (Environment.GetEnvironmentVariable("UYD_FACTS") ?? "").Split(';')) { int i = p.IndexOf('='); var x = i < 0 ? null : typeof(Facts).GetField(p.Substring(0, i)); if (x != null) x.SetValue(f, Convert.ChangeType(p.Substring(i + 1), x.FieldType)); } }
   // the screens as they are now, and what was chosen for them
   void LookAtScreens(Facts f) {
-    List<int[]> at = Screens.All(); List<string> ids = Screens.Ids(); if (at.Count != ids.Count) return; var l = new List<Place>(); Point m = Screens.Middle(Handle);
-    for (int i = 0; i < at.Count; i++) l.Add(new Place { Id = ids[i], At = at[i], Mine = m.X >= at[i][0] && m.X < at[i][0] + at[i][2] && m.Y >= at[i][1] && m.Y < at[i][1] + at[i][3] });
-    if (!l.Exists(delegate(Place x) { return x.Mine; })) foreach (Place x in l) x.Mine = x.At[0] == 0 && x.At[1] == 0;      // minimized
-    all = l; f.Extra = Extra().Count; f.Saved = f.Lost = "";
-    int n = 0; bool gone = false, window = false, both = false;
-    foreach (var s in Saved()) { object v; int r = Convert.ToInt32(s["role"]); string id = s.TryGetValue("id", out v) ? v as string ?? "" : ""; n++; both |= r == 3; window |= s.TryGetValue("main", out v) && true.Equals(v); if (!all.Exists(delegate(Place x) { return x.Id == id; })) { gone = true; f.Lost = r == 2 ? "right" : "left"; } }
-    if (n > 0 && !gone) f.Saved = window && n == 1 ? "laptop" : both ? "one" : "two";
+    List<int[]> at = Screens.All(); List<string> ids = Screens.Ids(); if (at.Count != ids.Count || at.Count == 0) return; string own = Screens.BuiltIn(); int work = Guide.Work(at, own == "" ? -1 : ids.FindIndex(delegate(string x) { return string.Equals(x, own, StringComparison.OrdinalIgnoreCase); }));
+    var l = new List<Place>(); for (int i = 0; i < at.Count; i++) l.Add(new Place { Id = ids[i], At = at[i], Mine = i == work });
+    all = l; f.Extra = Extra().Count; f.Here = work < 0; choices.Look(ids, f.Extra); f.Saved = choices.Kind; f.Lost = choices.Lost; f.New = choices.New; Pretend(f);
   }
   List<Place> Extra() { return all.FindAll(delegate(Place x) { return !x.Mine; }); }
   static bool Has(List<Place> l, string id) { return l.Exists(delegate(Place x) { return x.Id == id; }); }
-  List<Dictionary<string, object>> Saved() {      // the same file as in setup.ps1. Files written by Windows PowerShell have a plain object when there is only one screen
-    var o = new List<Dictionary<string, object>>(); try { var j = json.DeserializeObject(Read(file)) as Dictionary<string, object>; object v; if (j == null || !j.TryGetValue("screens", out v)) return o;
-      foreach (object x in v as object[] ?? new[] { v }) { var d = x as Dictionary<string, object>; if (d != null && d.ContainsKey("role")) o.Add(d); } } catch (ArgumentException) { } catch (InvalidOperationException) { } return o; }
+  Place Under() { Point m = Screens.Middle(Handle); return all.Find(delegate(Place x) { return m.X >= x.At[0] && m.X < x.At[0] + x.At[2] && m.Y >= x.At[1] && m.Y < x.At[1] + x.At[3]; }); }      // the screen this window is on
+  // Where this window belongs. Normally on the laptop, never under the letters on a deck screen. With the laptop closed there are only deck screens: then it stays in front until the music runs, and comes back when it is needed
+  void Settle(bool here) {
+    if (here) {
+      if (now == "live" || now == "starting") { if (now == "live" && !hidden) { hidden = true; TopMost = false; WindowState = FormWindowState.Minimized; } }
+      else if (!hidden) TopMost = true; else if (now == "lost" || now == "silent" || now == "again" || !facts.On) { hidden = false; WindowState = FormWindowState.Normal; TopMost = true; }
+    } else {
+      if (wasHere) { TopMost = false; if (hidden) WindowState = FormWindowState.Normal; hidden = false; }
+      Place p = all.Find(delegate(Place x) { return x.Mine; }); if (p != null && WindowState == FormWindowState.Normal && (wasHere || now == "assign" || now == "pickLeft" || now == "pickRight" || now == "oneScreen") && Under() != p) {
+        int w = (int)Math.Min(Width, p.At[2] * .94), h = (int)Math.Min(Height, p.At[3] * .9); Screens.Place(Handle, new[] { p.At[0] + (p.At[2] - w) / 2, p.At[1] + (p.At[3] - h) / 2, w, h }, false); }
+    } wasHere = here;
+  }
 
   // ---- show it ----
   void Step() {
     if (!page || facts == null || closing) return; LookAtScreens(facts); now = guide.Next(facts, clock.Elapsed.TotalSeconds); if (guide.First && now != "hello") { guide.First = false; Remember(); }
-    Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved } });
+    Settle(facts.Here); Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved }, { "here", facts.Here } });
     if (t != shown) { shown = t; view.CoreWebView2.PostWebMessageAsJson(t); }
   }
   // letters on the real screens while they are being chosen
   void Signs(string at) {
     var want = new Dictionary<string, string>(); List<Place> extra = Extra();
-    if (at == "assign") { if (!Has(extra, pair[0]) || !Has(extra, pair[1]) || pair[0] == pair[1]) Guess(extra); want[pair[0]] = "L"; want[pair[1]] = "R"; }
-    else if (at == "oneScreen") want[extra[0].Id] = "L + R"; else if (at == "pickLeft") foreach (Place x in extra) want[x.Id] = "Left?"; else if (at == "pickRight") foreach (Place x in extra) want[x.Id] = x.Id == pair[0] ? "L" : "Right?";
+    if (at == "assign" && extra.Count > 1) { if (!Has(extra, pair[0]) || !Has(extra, pair[1]) || pair[0] == pair[1]) Guess(extra); want[pair[0]] = "L"; want[pair[1]] = "R"; }
+    else if (at == "oneScreen" && extra.Count > 0) want[extra[0].Id] = "L + R"; else if (at == "pickLeft") foreach (Place x in extra) want[x.Id] = "Left?"; else if (at == "pickRight") foreach (Place x in extra) want[x.Id] = x.Id == pair[0] ? "L" : "Right?";
     foreach (Sign s in signs.ToArray()) if (!want.ContainsKey(s.Id)) { signs.Remove(s); s.Dispose(); }
     foreach (var w in want) {
       string id = w.Key; Sign s = signs.Find(delegate(Sign x) { return x.Id == id; }); Place p = all.Find(delegate(Place x) { return x.Id == id; });
@@ -132,16 +141,15 @@ class Window : Form {
   }
   // a first guess, the same as in setup.ps1: what was chosen before, or the two smallest screens from left to right
   void Guess(List<Place> extra) {
-    foreach (var s in Saved()) { object v; int r = Convert.ToInt32(s["role"]); if ((r == 1 || r == 2) && s.TryGetValue("id", out v)) pair[r - 1] = v as string ?? ""; }
+    string[] p = choices.Pair(); pair[0] = p[0]; pair[1] = p[1];
     if (pair[0] != pair[1] && Has(extra, pair[0]) && Has(extra, pair[1])) return;
     extra.Sort(delegate(Place a, Place b) { int d = (a.At[2] * a.At[3]).CompareTo(b.At[2] * b.At[3]); return d != 0 ? d : a.At[0].CompareTo(b.At[0]); });
     int l = extra[0].At[0] != extra[1].At[0] ? extra[0].At[0] < extra[1].At[0] ? 0 : 1 : extra[0].At[1] <= extra[1].At[1] ? 0 : 1; pair[0] = extra[l].Id; pair[1] = extra[1 - l].Id;
   }
   void Clicked(string id) { if (!guide.Pick) return; if (guide.PickSide == "left") { pair[0] = id; pair[1] = ""; guide.PickSide = "right"; } else if (id != pair[0]) { pair[1] = id; guide.Pick = false; } Step(); Activate(); }
   void Save(params string[] byRole) {      // the place in the list is the role: 1 left, 2 right, 3 both sides
-    var list = new List<object>(); for (int r = 1; r < byRole.Length; r++) { Place s = all.Find(delegate(Place x) { return x.Id == byRole[r]; }); if (s != null) list.Add(new Dictionary<string, object> { { "role", r }, { "at", string.Join(",", s.At) }, { "id", s.Id }, { "main", s.Mine }, { "turn", Screens.Turn(s.Id) } }); }
-    List<string> ids = Screens.Ids(); ids.Sort(StringComparer.InvariantCultureIgnoreCase);
-    try { Directory.CreateDirectory(data); File.WriteAllText(file, json.Serialize(new Dictionary<string, object> { { "screens", list }, { "with", string.Join("|", ids) } }), Encoding.ASCII); } catch (Exception e) { MessageBox.Show(this, e.Message, Program.TITLE); }
+    var list = new List<Dictionary<string, object>>(); for (int r = 1; r < byRole.Length; r++) { Place s = all.Find(delegate(Place x) { return x.Id == byRole[r]; }); if (s != null) list.Add(new Dictionary<string, object> { { "role", r }, { "at", string.Join(",", s.At) }, { "id", s.Id }, { "main", s.Mine }, { "turn", Screens.Turn(s.Id) } }); }
+    try { choices.Save(list); } catch (Exception e) { MessageBox.Show(this, e.Message, Program.TITLE); }
     guide.Change = guide.Pick = false; Remember(); if (facts.On) Start();
   }
 
@@ -152,17 +160,20 @@ class Window : Form {
       case "start": if (now != "ready" && now != "full" && now != "failed") break; guide.Failed = false; if (!guide.FullOk && now != "full" && facts.Saved != "laptop") { guide.Full = true; break; } if (guide.Full) { guide.FullOk = true; guide.Full = false; Remember(); } Start(); break;
       case "again": Stop(true); break;
       case "keep": guide.KeepGoing(); break;
-      case "quit": if (facts.Playing > 0) guide.AskStop = true; else Stop(false); break;
+      case "quit": facts.Playing = PlayingNow(); if (facts.Playing > 0) guide.AskStop = true; else Stop(false); break;
       case "stop": guide.AskStop = false; Stop(false); break;
       case "back": guide.AskStop = false; break;
       case "screens": guide.Change = true; pair[0] = pair[1] = ""; break;
+      case "stay": choices.Stay(); break;
+      case "decks": if (choices.Kind != "") Start(); else guide.Change = true; break;
+      case "hereLeft": case "hereRight": { Place u = Under(), o = extra.Find(delegate(Place x) { return x != u; }); if (now != "assignHere" || u == null || o == null) break; if (what == "hereLeft") Save(null, u.Id, o.Id); else Save(null, o.Id, u.Id); break; }
       case "ok": if (now == "assign") Save(null, pair[0], pair[1]); break;
       case "swap": { string x = pair[0]; pair[0] = pair[1]; pair[1] = x; break; }
       case "turn": if (now == "assign") { string id = pair[side == "right" ? 1 : 0]; int t = Screens.Turn(id); if (t >= 0) Screens.SetTurn(id, (t + 2) % 4); } break;
       case "pick": guide.Pick = true; guide.PickSide = "left"; break;
       case "unpick": guide.Pick = false; pair[0] = pair[1] = ""; break;
-      case "one": if (now == "oneScreen") { guide.LaptopOnly = false; Save(null, null, null, extra[0].Id); } break;
-      case "laptop": foreach (Place x in all) if (x.Mine) { guide.LaptopOnly = true; Save(null, null, null, x.Id); break; } break;
+      case "one": if (now == "oneScreen" && extra.Count > 0) { Save(null, null, null, extra[0].Id); } break;
+      case "laptop": foreach (Place x in all) if (x.Mine) { Save(null, null, null, x.Id); break; } break;
       case "extend": Go(Path.Combine(Environment.SystemDirectory, "DisplaySwitch.exe"), "/extend"); break;
       case "later": if (now == "lid") { guide.LidOk = true; Remember(); } else guide.NoStick = true; break;
       case "lid": Go(Path.Combine(Environment.SystemDirectory, "control.exe"), "/name Microsoft.PowerOptions /page pageGlobalSettings"); break;
@@ -176,7 +187,7 @@ class Window : Form {
     Step(); look.Set();
   }
   void Go(string what, string more = "") { try { Process.Start(what, more); } catch (Exception e) { MessageBox.Show(this, what + "\n\n" + e.Message, Program.TITLE); } }
-  void Start() { Run("start.ps1", "starting", delegate(int code) { guide.Failed = code == 1; }); }
+  void Start() { try { choices.Use(); } catch (IOException) { } catch (UnauthorizedAccessException) { } Run("start.ps1", "starting", delegate(int code) { guide.Failed = code == 1; }); }
   void Stop(bool again) { Run("stop.ps1", again ? "starting" : "stopping", delegate(int code) { if (code != 0) MessageBox.Show(this, "The player did not stop. Please end player.exe in the Task Manager.", Program.TITLE); else if (again) Start(); }); }
   void Run(string script, string text, Action<int> done) {
     guide.Busy = text; Step(); var t = new Thread(delegate() {

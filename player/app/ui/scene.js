@@ -9,6 +9,7 @@ export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const ease = { out: t => 1 - Math.pow(1 - t, 4), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, snap: t => { const c = 1.35; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, lin: t => t };
 
 // ---- a small animation helper: every value that moves is a Val ----
+const css = getComputedStyle(document.documentElement), look = n => css.getPropertyValue('--' + n).trim(), num = n => parseFloat(look(n));      // everything about the look is in look.css
 const vals = new Set();
 export class Val {
   constructor(v) { this.v = this.to = v; }
@@ -20,23 +21,24 @@ let now = performance.now(), busy = true; const wake = () => { busy = true; };
 
 export async function makeScene(canvas) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
-  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = 1.35; r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap; r.setClearColor(0, 0);
+  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = num('exposure'); r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap; r.setClearColor(0, 0);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 100, 9000);
 
   // studio light: a few soft boxes, seen by the shiny parts as reflections
   { const s = new THREE.Scene(); s.background = new THREE.Color(.34, .34, .345);
-    const box = (x, y, z, w, h, e) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(e, e, e), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
+    const box = (x, y, z, w, h, e) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(look('light')).multiplyScalar(e), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
     box(-5, 8, -5, 9, 4, 7); box(8, 3, -2, .7, 7, 12); box(-6, 4, 9, 8, 4, 2.2); box(0, 2.2, -9, 14, .6, 9); box(7, 6, 6, 3, 6, 1.6);
-    const p = new THREE.PMREMGenerator(r); scene.environment = p.fromScene(s, .025).texture; p.dispose(); }
-  const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(-520, 1500, -520); sun.target.position.set(0, 0, -160); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 14; sun.shadow.blurSamples = 20; sun.shadow.bias = -.0004; sun.shadow.normalBias = 2;
+    const p = new THREE.PMREMGenerator(r); scene.environment = p.fromScene(s, .025).texture; scene.environmentIntensity = num('light-room'); p.dispose(); }
+  const sun = new THREE.DirectionalLight(look('light'), num('light-sun')); sun.position.set(-520, 1500, -520); sun.target.position.set(0, 0, -160); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 14; sun.shadow.blurSamples = 20; sun.shadow.bias = -.0004; sun.shadow.normalBias = 2;
   Object.assign(sun.shadow.camera, { left: -760, right: 760, top: 760, bottom: -760, near: 300, far: 2900 }); scene.add(sun, sun.target);
-  const fill = new THREE.DirectionalLight(0xffffff, .9); fill.position.set(500, 700, 1100); scene.add(fill);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: .2 })); floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true; floor.renderOrder = -2; scene.add(floor);
+  const fill = new THREE.DirectionalLight(look('light'), num('light-fill')); fill.position.set(500, 700, 1100); scene.add(fill);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: num('shadow') })); floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true; floor.renderOrder = -2; scene.add(floor);
 
   const gltf = await new GLTFLoader().loadAsync('./setup.glb'), G = {}; gltf.scene.updateMatrixWorld(true);
   const take = n => gltf.scene.getObjectByName('E_' + n);
   const groups = { laptop: ['laptop', 'deckel'], stick: ['stick'], controller: ['controller', 'jogL', 'jogR'], left: ['screenL'], right: ['screenR'] };
 
+  const GHOST = num('ghost-strength'), CONTACT = num('shadow-contact');
   // ---- one part: solid, a ghost (missing, with an outline) or quiet (there, but not the topic now) ----
   class Part {
     constructor(name, nodes, from, shadow) {
@@ -46,7 +48,7 @@ export async function makeScene(canvas) {
       for (const o of all) {
         if (!seen.has(o.material)) { const m = o.material.clone(); tune(m); seen.set(o.material, m); this.mats.push(m); }
         o.material = seen.get(o.material); o.castShadow = o.receiveShadow = true;
-        const pre = new THREE.Mesh(o.geometry, PRE), gh = new THREE.Mesh(o.geometry, this.gm ||= new THREE.MeshStandardMaterial({ color: 0x8d8f92, roughness: .8, transparent: true, opacity: .2, depthWrite: false, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1 }));
+        const pre = new THREE.Mesh(o.geometry, PRE), gh = new THREE.Mesh(o.geometry, this.gm ||= new THREE.MeshStandardMaterial({ color: look('ghost'), roughness: .8, transparent: true, opacity: .2, depthWrite: false, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1 }));
         pre.renderOrder = 5; gh.renderOrder = 6; pre.layers.enable(1); this.ghosts.push(pre, gh); o.add(pre, gh); (this.meshes ||= []).push(o);
       }
       // soft contact shadow, gets lighter when the part is lifted
@@ -61,11 +63,11 @@ export async function makeScene(canvas) {
       wake();
     }
     step() {
-      const k = 1 - this.in.v; this.g.position.copy(this.home).addScaledVector(this.from, k); const s = this.solid.v, on = s > .004, full = s > .996;
-      for (const m of this.mats) if (m.opacity !== s) { m.opacity = s; if (m.alphaHash === full) { m.alphaHash = !full; m.needsUpdate = true; } }
+      const k = 1 - this.in.v; this.g.position.copy(this.home).addScaledVector(this.from, k); const s = this.solid.v, on = s > .004, full = s > .996; if (full !== this.full) { this.full = full; for (const m of this.mats) { m.transparent = !full; m.needsUpdate = true; } for (const o of this.meshes) o.renderOrder = full ? 0 : 5.5; }      // fading: the depth is drawn first, so nothing inside shines through
+      for (const m of this.mats) m.opacity = s;
       for (const o of this.meshes) { o.material.visible = on; o.castShadow = s > .5; }
-      const g = this.ghost.v * (1 - s * .9), gv = g > .01; this.gm.opacity = .24 * g; for (const o of this.ghosts) o.visible = gv;
-      this.contact.material.opacity = Math.max(s, this.ghost.v * .18) * .5 * Math.max(0, 1 - Math.abs(k) * 1.6);
+      const g = this.ghost.v * (1 - s * .9), gv = g > .01, fade = on && !full; this.gm.opacity = GHOST * g; for (const o of this.ghosts) o.visible = gv || fade && o.material === PRE;
+      this.contact.material.opacity = Math.max(s, this.ghost.v * .18) * CONTACT * Math.max(0, 1 - Math.abs(k) * 1.6);
     }
   }
   const PRE = new THREE.MeshBasicMaterial({ colorWrite: false });
@@ -107,8 +109,8 @@ export async function makeScene(canvas) {
 
   // ---- outline around what is missing ----
   const mask = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }), cam2 = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff }), BLACK = new THREE.MeshBasicMaterial({ color: 0 });
-  const lineM = new THREE.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: mask.texture }, px: { value: new THREE.Vector2() }, t: { value: 0 }, a: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform vec2 px;uniform float t,a;void main(){float lo=1.,hi=0.;for(int i=0;i<16;i++){float w=float(i)*.3926991;vec2 d=vec2(cos(w),sin(w));for(int j=1;j<3;j++){float v=texture2D(m,u+d*px*float(j)*.72).r;lo=min(lo,v);hi=max(hi,v);}}float e=smoothstep(.15,.85,hi-lo);float glow=.62+.38*sin(t*2.6);gl_FragColor=vec4(vec3(.043),e*a*glow);}' });
+  const lineM = new THREE.ShaderMaterial({ transparent: true, depthTest: false, uniforms: { m: { value: mask.texture }, px: { value: new THREE.Vector2() }, t: { value: 0 }, a: { value: 0 }, c: { value: new THREE.Color(look('line')).convertLinearToSRGB() } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: 'varying vec2 u;uniform sampler2D m;uniform vec2 px;uniform float t,a;uniform vec3 c;void main(){float lo=1.,hi=0.;for(int i=0;i<16;i++){float w=float(i)*.3926991;vec2 d=vec2(cos(w),sin(w));for(int j=1;j<3;j++){float v=texture2D(m,u+d*px*float(j)*.72).r;lo=min(lo,v);hi=max(hi,v);}}float e=smoothstep(.15,.85,hi-lo);float glow=.62+.38*sin(t*2.6);gl_FragColor=vec4(c,e*a*glow);}' });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lineM), scene2 = new THREE.Scene(); scene2.add(quad); quad.frustumCulled = false;
 
   // ---- camera: a few places it travels between ----
@@ -140,7 +142,7 @@ export async function makeScene(canvas) {
     frames++;
   }
   requestAnimationFrame(loop);
-  function tune(m) { m.envMapIntensity = 1; m.alphaHash = m.alphaToCoverage = true; const n = m.name; if (n === 'glas' || n === 'BILD') { m.roughness = .08; } if (n === 'vinyl') { m.color.setRGB(.012, .012, .013); m.roughness = .52; m.anisotropy = 0; m.envMapIntensity = .5; } if (n === 'seite') { m.color.setRGB(.045, .045, .048); m.roughness = .5; } if (n === 'ring') { m.emissive = new THREE.Color(.5, .5, .5); m.emissiveIntensity = .35; } }
+  function tune(m) { m.envMapIntensity = 1; const n = m.name; if (n === 'glas' || n === 'BILD') { m.roughness = .08; } if (n === 'vinyl') { m.color.setRGB(.012, .012, .013); m.roughness = .52; m.anisotropy = 0; m.envMapIntensity = .5; } if (n === 'seite') { m.color.setRGB(.045, .045, .048); m.roughness = .5; } if (n === 'ring') { m.emissive = new THREE.Color(.5, .5, .5); m.emissiveIntensity = .35; } }
   function blob(w, h, soft) { const c = document.createElement('canvas'), k = 256 / Math.max(w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d'); x.filter = `blur(${soft * k}px)`; x.fillStyle = '#000'; const p = soft * 2.1 * k; x.fillRect(p, p, c.width - 2 * p, c.height - 2 * p); return new THREE.CanvasTexture(c); }
   return { P, D, swap, view, plug, lid: lidV, spin, paint, at, wake, calm, info: () => ({ frames, tris: r.info.render.triangles, vals: vals.size }), THREE, cam, size };
 }
