@@ -2,7 +2,7 @@
 // Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...], Sticks aus make_stick.py   Teile: controller library klicks restzeit backspin stick hotcues kaputt server
 // Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen, geschrieben wird höchstens auf Kopien. STICK_K = Stick mit kaputten Zeichen. Mit WEB und PLAYER prüft man einen anderen Stand.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, truncateSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
+import { mkdirSync, writeFileSync, truncateSync, readdirSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -189,6 +189,9 @@ const TEILE = {
       r.pull(); r.plug(b); await start(); await r.load(0, 0); await wait(2500); check(!(await hot())[0], 'Stick eines anderen DJs, gleicher Pfad: der Hot Cue taucht dort nicht auf'); check(all(b) === b0, 'und wird nicht darauf geschrieben'); check(zeile().includes('test1.wav'), 'er wartet weiter auf seinen Stick');
       r.pull(); await until(async () => !(await r.state()).connected, 5000); r.plug(a); await until(async () => (await r.state()).connected, 6000); await until(() => all(a) !== a0, 13000); await wait(300); check(all(a) !== a0 && !zeile().includes('test1.wav') && all(b) === b0, 'eigener Stick wieder dran: jetzt steht er darauf, der andere ist unverändert');
       await r.load(0, 0); check((await hot())[0], 'und wird von dort geladen');
+      // im selben Lauf auch auf den zweiten Stick: beide Originale sind gesichert
+      r.pull(); await until(async () => !(await r.state()).connected, 5000); r.plug(b); await until(async () => (await r.state()).connected, 6000); await r.load(0, 0); await r.midi('97007f', '970000'); await until(() => all(b) !== b0, 13000); await wait(300);
+      const sich = join(r.dir, 'daten/stick-backup'), dat = readdirSync(sich, { recursive: true }).filter(f => f.endsWith('.EXT')).map(f => readFileSync(join(sich, f)).toString('base64')); check(all(b) !== b0 && dat.length === 2 && dat.includes(a0.split(',')[1]) && dat.includes(b0.split(',')[1]), 'von beiden Sticks liegt das Original in der Sicherung', dat.length); r.pull(); r.plug(a);
       // offline geändert, danach mit rekordbox auf dem Stick geändert (hier: Originaldatei zurück)
       await r.post('/quit', {}); await until(() => r.gone, 5000); writeFileSync(join(r.dir, 'daten/save-cues-to-stick.txt'), 'off'); await r.start(); await until(async () => (await r.state()).connected); await r.load(0, 0); await r.midi('98007f', '980000'); await wait(600); check(!(await hot())[0] && /^1 -1/m.test(zeile()), 'Hot Cue gelöscht, nur gemerkt');
       for (const [i, e] of ['.DAT', '.EXT'].entries()) writeFileSync(d1(a) + e, Buffer.from(a0.split(',')[i], 'base64')); await r.load(0, 0); check(!zeile().includes('test1.wav'), 'Stick inzwischen anders: die alte Notiz ist erledigt');

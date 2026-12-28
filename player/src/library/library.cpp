@@ -201,6 +201,8 @@ Anlz read_anlz(const std::string& dat)
 {
     Anlz a;
     std::string base = dat.substr(0, dat.rfind('.'));
-    for (const char* e : {".DAT", ".EXT", ".2EX"}) read_tags(slurp(upath(base + e)), a);
+    int n = 0;
+    for (const char* e : {".DAT", ".EXT", ".2EX"}) { const Bytes b = slurp(upath(base + e)); if (!b.empty() && e[1] != '2') n++; read_tags(b, a); }
+    a.whole = n == 2;
     return a;
 }

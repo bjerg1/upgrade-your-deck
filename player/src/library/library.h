@@ -15,7 +15,7 @@ struct Node { uint32_t id = 0, parent = 0, sort = 0; bool folder = false; std::s
 
 struct Beat { uint16_t n, bpm100; uint32_t ms; };
 struct Cue { int hot = 0, type = 1; uint32_t ms = 0, loop_ms = 0; bool memory = false, colored = false; uint8_t code = 0, r = 0, g = 0, b = 0; };
-struct Anlz { std::vector<Beat> beats; Bytes pwv4, pwv5, pwv6, pwv7; std::vector<Cue> cues; };
+struct Anlz { std::vector<Beat> beats; Bytes pwv4, pwv5, pwv6, pwv7; std::vector<Cue> cues; bool whole = false; };     // whole: .DAT und .EXT waren da
 
 class Library {
 public:

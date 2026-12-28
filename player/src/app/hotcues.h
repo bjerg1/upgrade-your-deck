@@ -14,8 +14,9 @@ public:
     struct Entry { Cue cue, was; };                     // was: so stand das Pad auf dem Stick, als es geändert wurde
     explicit HotCues(const std::string& file);
     void set(const std::string& stick, const std::string& track, int pad, Cue c, Cue was);     // track = Pfad der Datei auf dem Stick
+    // sure = false: der Stick war nicht richtig zu lesen, dann wird nichts verworfen.
     // Was gilt, wenn das hier auf dem Stick steht? Wurde dort inzwischen etwas geändert, gilt der Stick, und das Eigene ist erledigt (lost).
-    std::map<int, Cue> on_load(const std::string& stick, const std::string& track, const Cue now[8], std::vector<int>* lost = nullptr);
+    std::map<int, Cue> on_load(const std::string& stick, const std::string& track, const Cue now[8], std::vector<int>* lost = nullptr, bool sure = true);
     const std::map<int, Entry>* of(const std::string& stick, const std::string& track) const { auto i = m_.find({stick, track}); return i == m_.end() ? nullptr : &i->second; }
     void done(const std::string& stick, const std::string& track, int pad, Cue c);             // erledigt; wurde das Pad inzwischen geändert, bleibt es
     bool waiting(const std::string& stick) const { auto i = m_.lower_bound({stick, ""}); return i != m_.end() && i->first.first == stick; }

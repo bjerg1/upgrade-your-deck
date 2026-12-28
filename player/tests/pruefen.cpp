@@ -515,6 +515,8 @@ static void test_fx()
         st[3] = {1, -1}; st[7] = {90, 94};
         auto o = h.on_load("A", song, st.data());
         check(o.size() == 3 && fabs(o[0].in - 12.3456) < 1e-4 && o[3].out == 64.5 && o[7].in < 0, "Stick unverändert: die eigenen gelten");
+        o = h.on_load("A", song, std::array<HotCues::Cue, 8>{}.data(), nullptr, false);
+        check(o.size() == 3 && h.of("A", song)->size() == 3, "Stick beim Lesen gezogen: nichts wird verworfen");
         std::vector<int> lost;
         st[0] = {12.346, -1}; st[3] = {70, -1};
         o = h.on_load("A", song, st.data(), &lost);

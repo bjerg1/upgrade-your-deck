@@ -41,7 +41,7 @@ You can also have them saved to the stick:
 
 - Switch it on with `Start.cmd -SaveCuesToStick on`, off again with `Start.cmd -SaveCuesToStick off`. The choice is remembered, and `Start.cmd` tells you when it is on. If the player is running, run `Stop.cmd` first.
 - Hot cues that are still waiting in `data\hotcues.txt` are then written too.
-- It changes the two analysis files of a track (`ANLZ0000.DAT` and `.EXT`), the place where rekordbox puts hot cues when it exports. The untouched originals are copied to `data\stick-backup` first. To go back, copy them over the ones on the stick.
+- It changes the two analysis files of a track (`ANLZ0000.DAT` and `.EXT`), the place where rekordbox puts hot cues when it exports. The untouched originals are copied to `data\stick-backup` first, one folder per stick. To go back, copy them over the ones on the stick.
 - If the stick cannot be written, or Windows has marked it as damaged, the hot cues keep waiting on this computer.
 - **It has only been tested on copies of a stick**, never on a real one, on a CDJ or back in rekordbox. Make a full copy of your stick before you switch it on.
 

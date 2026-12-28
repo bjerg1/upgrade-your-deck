@@ -38,7 +38,7 @@ void HotCues::set(const std::string& stick, const std::string& track, int pad, C
     if (auto o = old_.find(track); o != old_.end()) { o->second.erase(pad); if (o->second.empty()) old_.erase(o); }
     save();
 }
-std::map<int, HotCues::Cue> HotCues::on_load(const std::string& stick, const std::string& track, const Cue now[8], std::vector<int>* lost)
+std::map<int, HotCues::Cue> HotCues::on_load(const std::string& stick, const std::string& track, const Cue now[8], std::vector<int>* lost, bool sure)
 {
     std::map<int, Cue> o;
     if (auto i = old_.find(track); i != old_.end()) for (auto& [p, c] : i->second) if (c.in >= 0 && now[p].in < 0) o[p] = c;
@@ -48,7 +48,7 @@ std::map<int, HotCues::Cue> HotCues::on_load(const std::string& stick, const std
     for (auto e = i->second.begin(); e != i->second.end();) {
         const int p = e->first;
         o.erase(p);
-        if (!e->second.cue.same(now[p]) && e->second.was.same(now[p])) { o[p] = e->second.cue; ++e; continue; }
+        if (!sure || (!e->second.cue.same(now[p]) && e->second.was.same(now[p]))) { o[p] = e->second.cue; ++e; continue; }
         if (!e->second.cue.same(now[p]) && lost) lost->push_back(p);
         e = i->second.erase(e);
         gone = true;

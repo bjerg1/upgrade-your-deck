@@ -116,7 +116,7 @@ bool Player::write_cue()
         root = lib.root();
         for (auto& [id, x] : lib.tracks()) {
             auto* own = hots_.of(stick_, x.path);
-            if (!own || own->empty() || x.anlz.empty() || (later_.count(x.path) && later_[x.path] > now) || std::find(refused_.begin(), refused_.end(), x.path) != refused_.end()) continue;
+            if (!own || own->empty() || x.anlz.empty() || (later_.count(stick_ + x.path) && later_[stick_ + x.path] > now) || std::find(refused_.begin(), refused_.end(), stick_ + x.path) != refused_.end()) continue;
             t = x; pad = own->begin()->first; c = own->begin()->second.cue; was = own->begin()->second.was;
             break;
         }
@@ -126,7 +126,9 @@ bool Player::write_cue()
     const char L = (char)('A' + pad);
     {   // steht dort noch, was da stand, als das Pad geändert wurde? Sonst war inzwischen rekordbox dran, und das gilt
         HotCues::Cue at[HOTS];
-        for (auto& k : read(t).cues) if (!k.memory && k.hot >= 1 && k.hot <= HOTS) at[k.hot - 1] = {k.ms / 1000.0, k.type == 2 && k.loop_ms > k.ms ? k.loop_ms / 1000.0 : -1};
+        const Anlz a = read(t);
+        if (!a.whole) { tell("Hot cue not written to the stick (cannot read the analysis file), kept on this computer: " + t.title); later_[t.stick + t.path] = now + 60; return true; }
+        for (auto& k : a.cues) if (!k.memory && k.hot >= 1 && k.hot <= HOTS) at[k.hot - 1] = {k.ms / 1000.0, k.type == 2 && k.loop_ms > k.ms ? k.loop_ms / 1000.0 : -1};
         if (!at[pad].same(was)) {
             const bool same = at[pad].same(c);
             { std::lock_guard<std::mutex> l(mx); hots_.done(t.stick, t.path, pad, c); }
@@ -151,12 +153,14 @@ bool Player::write_cue()
             }
         }
     }
-    std::string err;
+    // Sicherung je Stick: bei zwei Sticks liegen die Dateien oft am selben Ort
+    std::string err, folder = t.stick.substr(0, 9);
+    if (t.stick.size() > 9) { uint32_t h = 2166136261u; for (uint8_t x : t.stick) h = (h ^ x) * 16777619u; folder += "-" + std::to_string(h); }
     CueWrite r;
     {
         std::lock_guard<std::mutex> l(files_);
         if (stick_id && (t.stick.empty() || t.stick[0] == '?' || stick_id(root) != t.stick)) return false;        // gerade gewechselt: nie auf einen anderen Stick schreiben
-        r = write_hot_cue(root + t.anlz, backup_dir + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
+        r = write_hot_cue(root + t.anlz, backup_dir + "/" + folder + t.anlz.substr(0, t.anlz.rfind('.')), f, err);
     }
     if (r == CueWrite::DONE) {
         {
@@ -169,7 +173,7 @@ bool Player::write_cue()
         return true;
     }
     tell("Hot cue not written to the stick (" + err + "), kept on this computer: " + t.title);
-    if (r == CueWrite::REFUSED) refused_.push_back(t.path); else later_[t.path] = now + 60;     // die anderen sollen nicht darauf warten
+    if (r == CueWrite::REFUSED) refused_.push_back(t.stick + t.path); else later_[t.stick + t.path] = now + 60;     // die anderen sollen nicht darauf warten
     return true;
 }
 
@@ -207,7 +211,7 @@ void Player::run_load(const Job& j)
     std::vector<int> lost;
     {
         std::lock_guard<std::mutex> l(mx);
-        for (auto& [p, c] : hots_.on_load(ti.stick, ti.path, v.was, &lost)) {       // selbst gesetzte und gelöschte gehen vor
+        for (auto& [p, c] : hots_.on_load(ti.stick, ti.path, v.was, &lost, an->whole)) {       // selbst gesetzte und gelöschte gehen vor
             t->hot[p] = c.in; t->hot_out[p] = c.out;
             v.color[p] = c.in < 0 ? 0 : pad_color(p);
         }
