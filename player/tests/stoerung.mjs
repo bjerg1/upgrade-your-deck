@@ -78,7 +78,7 @@ const TEILE = {
       let falsch = [], bewegt = 0;
       for (const n of [7, 0, 3, 6, 1, 7]) {      // auch die Zeilen am Rand, dort rutschte die Liste
         await r.midi('900c7f', '900c00'); await r.list(); await wait(500); await r.midi(...Array(30).fill('b6407f'), ...Array(12).fill('b64001')); await wait(400);
-        const vor = await p.js(sicht), xy = await p.js(`${box}(document.querySelectorAll('.row')[${n}])`), will = vor[n];
+        await until(() => p.js(`document.querySelectorAll('.row .t b').length > ${n}`)); await wait(200); const vor = await p.js(sicht), xy = await p.js(`${box}(document.querySelectorAll('.row')[${n}])`), will = vor[n];
         await tapAt(p, xy); const nach = await p.js(sicht); if (nach.length && nach.join() !== vor.join()) bewegt++; await tapAt(p, xy);
         const s = await until(async () => { const s = await r.state(); return s.decks[0].track && !s.loading[0] && !s.browse.open && s; }, 2500); if (!s || s.decks[0].title !== will) falsch.push(`${will} -> ${s ? s.decks[0].title : 'nichts'}`);
         if (!s && (await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(700);
@@ -87,7 +87,7 @@ const TEILE = {
       // geteiltes Bild: Knöpfe sagen, auf welches Deck
       const b = await r.page('both', 1280, 720); await r.midi('900c7f', '900c00', '910c7f', '910c00');
       for (const d of [0, 1]) {
-        await r.list(); await wait(500); const xy = await b.js(`${box}(document.querySelectorAll('.row')[${3 + d}])`), will = (await b.js(sicht))[3 + d]; await tapAt(b, xy); if (!d) await b.shot('geteilt.png');
+        await r.list(); await until(() => b.js("document.querySelectorAll('.row .t b').length > 4")); await wait(500); const xy = await b.js(`${box}(document.querySelectorAll('.row')[${3 + d}])`), will = (await b.js(sicht))[3 + d]; await tapAt(b, xy); if (!d) await b.shot('geteilt.png');
         const da = await b.click(`[data-ld="${d}"]`); const s = da && await until(async () => { const s = await r.state(); return s.decks[d].title === will && !s.loading[d] && s; }, 3000); check(!!s, `geteilt: antippen und "Load ${d + 1}" lädt Deck ${d + 1}`, will); if (!s && (await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(900);
       }
       // Library und Einstellungen: nie verstellt ein Tipp in der Liste eine Einstellung
@@ -103,8 +103,8 @@ const TEILE = {
     try {
       await until(async () => (await r.state()).connected); await r.chrome(); await r.midi('b0137f', 'b1137f'); await r.load(0, 0); await r.midi('900b7f');
       const p = await r.page(1), held = async (sel, umbau) => { const xy = await p.at(sel); if (!xy) return false; await p.press(...xy); await wait(60); await umbau(); await wait(120); await p.release(...xy); await wait(300); return true; };
-      await held('.head', () => p.js('build()')); check((await r.state()).browse.open, 'Titel gedrückt, Bild neu gebaut: Library geht trotzdem auf'); await wait(300);
-      const f0 = (await r.browse()).focus; await held('.lh', () => p.js('drawLib()')); check(f0 === 'list' && (await r.browse()).focus === 'tree', 'Kopfzeile gedrückt, Liste neu gezeichnet: Zurück zählt', f0); if ((await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(300);
+      await held('.head', () => p.js('build()')); check(await until(async () => (await r.state()).browse.open, 3000), 'Titel gedrückt, Bild neu gebaut: Library geht trotzdem auf'); await until(() => p.js("!!document.querySelector('.lh')")); await wait(300);
+      const f0 = (await r.browse()).focus; await held('.lh', () => p.js('drawLib()')); check(f0 === 'list' && await until(async () => (await r.browse()).focus === 'tree', 3000), 'Kopfzeile gedrückt, Liste neu gezeichnet: Zurück zählt', f0); if ((await r.state()).browse.open) await r.post('/lib', { kind: 'view', val: 0 }); await wait(300);
       const t = () => p.js("document.querySelector('.tl').textContent"), t0 = await t(); await held('.time', () => wait(250)); check(await t() !== t0, 'Klick auf die laufende Zeit schaltet um', await t());
       await r.post('/ui', { open: 'true' }); await wait(300); const knopf = v => `(() => [...document.querySelectorAll('.sg button')].find(b => b.dataset.v === '${v}'))()`;
       await held(knopf('vor'), () => p.js('build()')); check((await r.state()).ui.pegel === 'vor', '"Level meters": Before fader wirkt', (await r.state()).ui.pegel); await held(knopf('nach'), () => wait(1)); check((await r.state()).ui.pegel === 'nach', 'und zurück');
