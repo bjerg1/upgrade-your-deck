@@ -58,18 +58,21 @@ const FONT = (g, w = 680) => `${w} ${g}px ${getComputedStyle(document.documentEl
 const back = (x, c, col = '#0a0b0c') => { x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); };
 function letter(x, c, s) { back(x, c); x.fillStyle = '#ececec'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = FONT(s.length > 2 ? 190 : 430); x.fillText(s === 'both' ? 'L + R' : s, c.width / 2, c.height / 2 + 14); }
 const HILL = Array.from({ length: 640 }, (_, i) => { const beat = i % 16, k = Math.exp(-beat / 3.2), sw = .5 + .5 * Math.sin(i / 23) * Math.sin(i / 71); return [k, Math.max(0, .75 - Math.abs(beat - 8) / 6) * sw, .25 + .5 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1) * sw]; });
-const song = side => { const p = (sc?.played() || 0) + (side === 'right' ? 15.4 : 0), left = (side === 'right' ? 165 : 135) - p % 130; return { p, time: `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}` }; };      // both screens and both wheels show the same moment
-function deck(x, c, side) {      // a drawn deck in the look of the player: waveform, playhead, time
-  const w = c.width, h = c.height, { p, time } = song(side), off = p * 50, mid = h * .46; back(x, c, '#07080a');
-  for (let px = 0; px < w; px += 5) { const s = HILL[Math.floor((px / 5 + off) % 640)]; const b = [['#2f6bff', s[0] * 165], ['#ff7a1a', s[1] * 118], ['#ffe2c4', s[2] * 62]]; for (const [col, a] of b) { x.fillStyle = col; x.fillRect(px, mid - a, 4, a * 2); } }
-  x.fillStyle = '#ff3b30'; x.fillRect(w / 2 - 3, mid - 190, 6, 380); x.fillStyle = '#ececec'; x.font = FONT(58, 640); x.textBaseline = 'alphabetic'; x.textAlign = 'left'; x.fillText(side === 'left' ? '1' : '2', 34, 74);
-  x.font = FONT(76, 640); x.fillText('-' + time, 34, h - 38); x.textAlign = 'right'; x.fillText('146.0', w - 34, h - 38);
+// The decks on the two screens are recordings of the player. To change them replace the files in decks: a film for playing, a picture for a Windows without films. LEFT is the time that remains when the film starts, for the wheels
+const LEFT = { left: 215.1, right: 227.6 }, DECK = {};
+for (const n of ['left', 'right']) {
+  const v = document.createElement('video'), i = new Image(); v.muted = v.loop = v.playsInline = true; i.src = `decks/${n}.webp`; DECK[n] = { v, i }; const again = () => sc?.wake(); i.onload = again; v.onloadeddata = again;
+  fetch(`decks/${n}.mp4`).then(r => r.ok ? r.blob() : Promise.reject()).then(b => { v.src = URL.createObjectURL(b); if (DECK.on) v.play().catch(() => {}); }).catch(() => {});
 }
+const film = n => DECK[n].v.readyState > 1, shown = n => film(n) && DECK[n].v.currentTime > 0 || DECK[n].i.complete, at = n => film(n) ? DECK[n].v.currentTime : 0;
+function music(on, ms, ease, wait) { sc.spin.go(on ? 1 : 0, ms, ease, wait); DECK.on = on && !calm.matches; for (const n in LEFT) if (DECK.on) DECK[n].v.play().catch(() => {}); else DECK[n].v.pause(); }
+// a film that never ran has no picture to draw yet, until then the still one is shown
+function deck(x, c, n) { back(x, c, '#07080a'); const { v, i } = DECK[n], pic = film(n) && v.currentTime > 0 ? v : i; if (pic === v || (i.complete && i.naturalWidth)) x.drawImage(pic, 0, 0, c.width, c.height); }
 // the display in a jog wheel. Only a few big things, so it stays readable at this size. The ring runs once around in 1.8 seconds, like a record at 33
-function jog(x, c, side) {
-  const w = 768, m = w / 2, { p, time } = song(side), col = side === 'left' ? '#4a98ff' : '#ff8c2e'; back(x, c, '#040506'); x.scale(c.width / w, c.width / w);
+function jog(x, c, side, p) {
+  const w = 768, m = w / 2, left = LEFT[side] - p, time = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(Math.floor(left % 60)).padStart(2, '0')}`, col = side === 'left' ? '#4a98ff' : '#ff8c2e'; back(x, c, '#040506'); x.scale(c.width / w, c.width / w);
   x.lineWidth = 34; x.strokeStyle = '#25282d'; x.beginPath(); x.arc(m, m, m - 32, 0, 7); x.stroke(); const a = p / 1.8 * 2 * Math.PI - Math.PI / 2; x.strokeStyle = col; x.beginPath(); x.arc(m, m, m - 32, a - 1.15, a); x.stroke(); x.strokeStyle = '#fff'; x.beginPath(); x.arc(m, m, m - 32, a - .07, a + .07); x.stroke();
-  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = FONT(158, 760); x.fillText('146.0', m, w * .29); x.fillStyle = '#fff'; x.font = FONT(118, 700); x.fillText('-' + time, m, w * .75);
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = FONT(158, 760); x.fillText('144.0', m, w * .29); x.fillStyle = '#fff'; x.font = FONT(118, 700); x.fillText('-' + time, m, w * .75);
   for (let i = -20; i <= 20; i++) { const n = Math.floor(p * 25) + i, s = HILL[((n % 640) + 640) % 640], q = m + i * 14 - (p * 25 % 1) * 14, b = 14 + s[0] * 62; x.fillStyle = col; x.globalAlpha = i < 0 ? .45 : 1; x.fillRect(q - 5, w * .525 - b, 10, b * 2); } x.globalAlpha = 1; x.fillStyle = '#fff'; x.fillRect(m - 4, w * .415, 8, w * .22);
 }
 const LAP = {
@@ -83,7 +86,7 @@ function screen(n, what, t0) {
   sc.paint[n] = (x, c, t) => {
     const goal = turned[n] * 2 * Math.PI, k = calm.matches ? 1 : Math.min(1, (t - turnBy.t) / 760), e = 1 - Math.pow(1 - k, 4), a = turnBy.from + (goal - turnBy.from) * e; d.turn = a; paint(x, c, t);
     if (a % (2 * Math.PI)) { const o = paint.o ||= new OffscreenCanvas(c.width, c.height), y = o.getContext('2d'); y.drawImage(c, 0, 0); back(x, c); x.translate(c.width / 2, c.height / 2); x.rotate(a); x.drawImage(o, -c.width / 2, -c.height / 2); x.setTransform(1, 0, 0, 1, 0, 0); }
-    if (k >= 1 && what !== 'run') { d.t.needsUpdate = true; delete sc.paint[n]; } };
+    if (k >= 1 && what !== 'run' && (what !== 'deck' || shown(n))) { d.t.needsUpdate = true; delete sc.paint[n]; } };
   sc.wake();
 }
 function laptop(what) {
@@ -109,12 +112,12 @@ function stage(id, first) {
   if (!sc) return; const s = S[id], p = s.parts, had = sc.P.controller.how; for (const n in p) sc.P[n].show(p[n]);
   sc.view(s.view, first ? 1 : 1300);
   if (p.controller === 1 || p.controller === 'quiet') sc.plug.go(1, 900, 'snap', had === 'ghost' || !had ? 620 : 0); else sc.plug.set(0);
-  sc.lid.go(-16, 900, 'inout'); laptop(s.lap); screen('left', s.deck?.left); screen('right', s.deck?.right); sc.spin.go(s.spin || 0, s.spin ? 1600 : 900, 'inout');
+  sc.lid.go(-16, 900, 'inout'); laptop(s.lap); screen('left', s.deck?.left); screen('right', s.deck?.right); music(!!s.spin, s.spin ? 1600 : 900, 'inout');
   if (s.film === 'lid') lidFilm(id);
   document.querySelectorAll('#demo button').forEach(b => b.classList.toggle('is', b.dataset.id === id));
 }
 async function lidFilm(id) {      // what happens when the laptop is closed: the screens go dark
-  if (calm.matches) return; await wait(1100); while (cur === id) { sc.spin.go(1, 700); await wait(1100); if (cur !== id) return; sc.lid.go(86, 1100, 'inout'); await wait(1000); if (cur !== id) return; sc.D.left.light.go(0, 200); sc.D.right.light.go(0, 200); sc.spin.go(0, 900, 'out'); await wait(1900); if (cur !== id) return; sc.lid.go(-16, 1100, 'inout'); await wait(700); if (cur !== id) return; sc.D.left.light.go(1, 400); sc.D.right.light.go(1, 400); await wait(1800); }
+  if (calm.matches) return; await wait(1100); while (cur === id) { music(true, 700); await wait(1100); if (cur !== id) return; sc.lid.go(86, 1100, 'inout'); await wait(1000); if (cur !== id) return; sc.D.left.light.go(0, 200); sc.D.right.light.go(0, 200); music(false, 900, 'out'); await wait(1900); if (cur !== id) return; sc.lid.go(-16, 1100, 'inout'); await wait(700); if (cur !== id) return; sc.D.left.light.go(1, 400); sc.D.right.light.go(1, 400); await wait(1800); }
 }
 // the picture always shows how it should be. On a swap the two screens fly to the other side
 function swap() { if (calm.matches || !sc) return; sc.swap.set(1); sc.wake(); sc.swap.go(0, 1000, 'inout', 60); }
@@ -135,5 +138,5 @@ host?.addEventListener('message', e => { data = { ...data, ...e.data }; sc?.kind
 if (!host) $('#version').textContent = '0.3.0 beta';
 if (q.has('demo')) { const box = document.createElement('div'); box.id = 'demo'; for (const id in S) { const b = document.createElement('button'); b.dataset.id = id; b.textContent = id; b.onclick = () => show(id); box.append(b); } document.body.append(box); if (q.get('demo') === '0') box.remove(); }
 window.uyd = { show, S }; send('ready');      // the words are there at once, the scene follows
-makeScene($('#scene'), data.name).then(x => { sc = window.uyd.scene = x; sc.jogs.paint = jog; document.fonts.ready.then(() => sc.jogs.again()); sc.kind(data.name); if (dark) sc.mood(true, 1); if (cur) stage(cur, true); document.body.classList.add('on'); }, e => console.error('3D is not available', e));
+makeScene($('#scene'), data.name).then(x => { sc = window.uyd.scene = x; sc.jogs.paint = jog; sc.jogs.at = at; document.fonts.ready.then(() => sc.jogs.again()); sc.kind(data.name); if (dark) sc.mood(true, 1); if (cur) stage(cur, true); document.body.classList.add('on'); }, e => console.error('3D is not available', e));
 if (!host) { show(q.get('show') || 'hello'); if (!q.get('show')) { await wait(1500); show('controller'); } }
