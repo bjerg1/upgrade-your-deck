@@ -14,7 +14,11 @@ function Get-Own { @(Get-Process -Name 'player', 'Upgrade Your Deck' -ErrorActio
 function Install([string]$file, [string]$name) { (Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$Dir`"", "/LOG=`"$tmp\$name.log`"" -Wait -PassThru).ExitCode }
 if ((Test-Path $key) -or (Test-Path -LiteralPath $Dir) -or (Test-Path -LiteralPath $data)) { Write-Host '  Upgrade Your Deck or its settings are already on this computer. Nothing was tested.' -ForegroundColor Yellow; exit 1 }
 New-Item -ItemType Directory $tmp | Out-Null
-$others = @(Get-Process player -ErrorAction SilentlyContinue | ForEach-Object Id)
+# a second player from another folder, which has to survive the update and the uninstall
+Copy-Item -LiteralPath "$Out\ddj1000-player-$version" "$tmp\other" -Recurse
+$other = Start-Process -WindowStyle Hidden "$tmp\other\player.exe" -ArgumentList '--no-ddj', '--stick-read-only', '--port', '18795', '--data', "`"$tmp\other-data`"", '--web', "`"$tmp\other\web`"" -PassThru
+function Test-Other { try { [bool](Invoke-RestMethod 'http://127.0.0.1:18795/status' -TimeoutSec 2) -and -not $other.HasExited } catch { $false } }
+for ($t = 0; $t -lt 30 -and -not (Test-Other); $t++) { Start-Sleep -Milliseconds 500 }
 
 Write-Host "`n  1. Install an older version`n"
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -68,7 +72,8 @@ Is 'entry in Windows is gone' (-not (Test-Path $key))
 Is 'nothing of it is running any more' (-not (Get-Own))
 Is 'the browser profile of the window is gone' (-not (Test-Path -LiteralPath "$data\window"))
 Is 'personal settings were kept, as promised for a silent uninstall' (Test-Path -LiteralPath "$data\test-setting.txt")
-Is 'players from other folders were left alone' (-not @($others | Where-Object { -not (Get-Process -Id $_ -ErrorAction SilentlyContinue) }))
+Is 'a player from another folder still runs and answers' (Test-Other)
+if (-not $other.HasExited) { Stop-Process -Id $other.Id -Force; $other.WaitForExit(5000) | Out-Null }
 
 # only what this test made: the personal folder did not exist before
 Remove-Item -LiteralPath $data -Recurse -Force; Remove-Item -LiteralPath $tmp -Recurse -Force

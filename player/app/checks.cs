@@ -31,7 +31,7 @@ public static class Checks {
   }
   // DDJ-1000 must not match a DDJ-1000SRT
   static bool Has(List<string> names, string midi) { foreach (string n in names) if (Regex.IsMatch(n, Regex.Escape(midi) + "(?![A-Za-z0-9])")) return true; return false; }
-  static string Names(List<Controller> known) { var l = new List<Controller>(known); l.Sort(delegate(Controller a, Controller b) { return string.CompareOrdinal(a.Name, b.Name); }); var s = new StringBuilder(); for (int i = 0; i < l.Count; i++) s.Append(i == 0 ? "" : i == l.Count - 1 ? " or " : ", ").Append(l[i].Name); return s.ToString(); }
+  public static string Names(List<Controller> known) { var l = new List<Controller>(known); l.Sort(delegate(Controller a, Controller b) { return string.CompareOrdinal(a.Name, b.Name); }); var s = new StringBuilder(); for (int i = 0; i < l.Count; i++) s.Append(i == 0 ? "" : i == l.Count - 1 ? " or " : ", ").Append(l[i].Name); return s.ToString(); }
   public static bool Driver(string audio) {
     using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)) using (var a = k.OpenSubKey(@"SOFTWARE\ASIO")) {
       if (a != null) foreach (string n in a.GetSubKeyNames()) if (n.Contains(audio)) return true; return false; } }

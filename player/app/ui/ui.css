@@ -1,22 +1,31 @@
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; overflow: hidden; background: var(--back) var(--back-image) center / cover; color: var(--ink); font: 520 17px/1.4 var(--font); user-select: none; cursor: default; }
+html, body { height: 100%; overflow: hidden; background: var(--back); color: var(--ink); font: 520 17px/1.3 var(--font); user-select: none; cursor: default; }
+:root { --side: clamp(30px, 3.6vw, 56px); --ease: cubic-bezier(.2, .7, .1, 1); }
+/* from day to night a playhead runs across the window */
+#night { position: fixed; inset: 0; background: var(--night); clip-path: inset(0 100% 0 0); transition: clip-path .9s cubic-bezier(.6, 0, .2, 1); } .night #night { clip-path: inset(0); }
+#head { position: fixed; top: 0; bottom: 0; left: 0; width: 3px; margin-left: -1.5px; background: #fff; opacity: 0; z-index: 3; pointer-events: none; }
+#head::before, #head::after { content: ''; position: absolute; left: 50%; width: 20px; height: 15px; margin-left: -10px; background: #fff; } #head::before { top: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); } #head::after { bottom: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .5s; }
 .on #scene { opacity: 1; }
-header { position: fixed; left: 48px; top: 36px; font-weight: 680; letter-spacing: -.01em; }
-main { position: fixed; left: 48px; top: 19vh; width: min(400px, 36vw); pointer-events: none; }
-h1 { font-size: clamp(38px, 5vw, 66px); line-height: 1; font-weight: var(--headline-weight); letter-spacing: var(--headline-space); text-wrap: balance; }
-p { margin-top: 16px; color: var(--ink-2); font-size: 18px; max-width: 19em; text-wrap: pretty; }
+header { position: fixed; right: var(--side); top: 16px; display: flex; gap: 24px; align-items: center; font-size: 15px; font-weight: 620; transition: color .3s .3s; }
+#version { color: var(--ink-2); font-weight: 520; }
+main { position: fixed; inset: 0; pointer-events: none; }
+h1 { position: absolute; left: calc(var(--side) - .045em); top: 60px; max-width: 94vw; font-size: min(7.4vw, 12.6vh); line-height: .92; font-weight: var(--headline-weight); font-stretch: var(--headline-width); letter-spacing: var(--headline-space); text-wrap: balance; }
+h1.long { font-size: min(5.6vw, 9.4vh); max-width: 82vw; }
+#low { position: absolute; left: var(--side); bottom: 34px; width: min(330px, 31vw); display: grid; gap: 18px; justify-items: start; }
+p { color: var(--ink-2); font-size: clamp(17px, 1.5vw, 21px); line-height: 1.24; letter-spacing: -.012em; text-wrap: pretty; }
 p:empty, #do:empty { display: none; }
-#do { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; pointer-events: auto; }
+#do { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; pointer-events: auto; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 6px 0; border-radius: 6px; }
-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
-#do button:first-child { background: var(--ink); color: var(--on-ink); font-weight: 640; font-size: 19px; padding: 15px 30px; border-radius: var(--button-round); transition: transform .16s; }
-#do button:first-child:hover { transform: scale(1.03); } #do button:first-child:active { transform: scale(.98); }
-#do button + button, footer button { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-main > * { transition: opacity .2s, transform .45s cubic-bezier(.2, .8, .2, 1); }
-main.out > * { opacity: 0; transform: translateY(8px); transition-duration: .16s; }
-main > p { transition-delay: .06s; } main > div { transition-delay: .12s; }
-footer { position: fixed; left: 48px; bottom: 30px; display: flex; gap: 20px; align-items: center; font-size: 14px; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { main > *, #scene, button { transition-duration: .01s !important; transition-delay: 0s !important; transform: none !important; } }
+button:focus { outline: none; } .keys button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+#do button:first-child { background: var(--ink); color: var(--on-ink); font-size: 19px; line-height: 1; font-weight: var(--button-weight); font-stretch: var(--button-width); letter-spacing: var(--button-space); padding: 19px 32px; border-radius: var(--button-round); transition: transform .3s var(--ease); }
+#do button:first-child:hover { transform: translateY(-2px); } #do button:first-child:active { transform: scale(.98); }
+#do button + button, header button { background: var(--soft); font-weight: 660; font-stretch: 108%; letter-spacing: -.01em; line-height: 1; border-radius: var(--button-round); transition: background .2s; } #do button + button:hover, header button:hover { background: var(--soft-on); }
+#do button + button { display: flex; align-items: center; gap: 11px; padding: 14px 24px 14px 18px; } header button { padding: 10px 17px; pointer-events: auto; }
+#do svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+h1, #low > * { transition: opacity .2s, transform .5s var(--ease); }
+main.out h1, main.out #low > * { opacity: 0; transform: translateY(10px); transition-duration: .16s; }
+#more { transition-delay: .06s; } #do { transition-delay: .12s; } main.out * { transition-delay: 0s !important; }
+@media (prefers-reduced-motion: reduce) { h1, #low > *, #scene, #night, button { transition-duration: .01s !important; transition-delay: 0s !important; transform: none !important; } }
 /* only with ?demo: go through every situation without any hardware */
 #demo { position: fixed; right: 0; top: 0; bottom: 0; width: 190px; padding: 12px; overflow: auto; background: #0b0b0b; color: #ececec; font-size: 12.5px; display: flex; flex-direction: column; gap: 1px; } #demo button { text-align: left; padding: 5px 8px; } #demo button.is { background: #ececec; color: #0b0b0b; }

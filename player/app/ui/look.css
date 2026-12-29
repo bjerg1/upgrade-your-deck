@@ -1,22 +1,27 @@
 /* The whole look of the start window in one place: colours, background, type and light. Nothing else has to change for a new look.
-   launcher.cs reads --back for the frame of the window, scene.js reads the light values. */
-@font-face { font-family: Mona; src: url(fonts/mona-sans.woff) format('woff'); font-weight: 400 800; }
+   Day while things are set up, night while the music plays. launcher.cs reads --back and --night for the frame of the window, scene.js reads the light values. */
+@font-face { font-family: Mona; src: url(fonts/mona-sans.woff) format('woff'); font-weight: 200 900; font-stretch: 75% 125%; }
 :root {
-  --back: #dcdcdc;            /* background, also the frame of the window. Always six digits */
-  --back-image: none;         /* a picture or colour field behind the scene */
+  --back: #ffffff;            /* background, also the frame of the window. Always six digits */
+  --night: #0d0e0f;           /* the same while the music plays */
   --ink: #0b0b0b;             /* headline, main button */
   --ink-2: #4a4c50;           /* the line below the headline */
-  --on-ink: #ececec;          /* text on the main button */
+  --on-ink: #ffffff;          /* text on the main button */
+  --soft: #ebebec; --soft-on: #dededf;      /* the smaller buttons, and with the mouse over them */
   --font: Mona, 'Segoe UI', sans-serif;
-  --headline-weight: 680; --headline-space: -.045em; --button-round: 99px;
+  --headline-weight: 800; --headline-width: 125%; --headline-space: -.052em; --button-weight: 720; --button-width: 115%; --button-space: -.012em; --button-round: 99px;
 
   --light: #ffffff;           /* colour of the light */
-  --light-sun: 2.1;           /* the lamp from behind, makes the shadow */
-  --light-fill: .9;           /* soft light from the front */
-  --light-room: 1;            /* reflections of the studio */
-  --exposure: 1.35;
+  --light-sun: 2.4;           /* the lamp from behind, makes the shadow */
+  --light-fill: .8;            /* soft light from the front */
+  --light-room: 1;          /* reflections of the studio */
+  --light-bounce: .5;         /* how much of the background colour shines up from the table */
+  --exposure: 1;
   --shadow: .2;               /* cast shadow */
-  --shadow-contact: .5;       /* soft shadow right under a part */
-  --ghost: #8d8f92; --ghost-strength: .24;      /* parts that are missing or not the topic now */
-  --line: #0b0b0b;            /* outline of the missing part */
+  --shadow-contact: .42;       /* soft shadow right under a part */
+  --night-light-sun: 1.3; --night-light-fill: .18; --night-light-room: .5; --night-exposure: 1; --night-shadow: 0;
+  --ghost: #7d8086; --ghost-strength: .16;      /* parts that are not the topic now */
+  --missing: #ff4f00; --missing-strength: .94;  /* the part that is missing */
+  --line: #ff4f00;            /* outline of the missing part */
 }
+:root.night { --ink: #ececec; --ink-2: #b4b7bb; --on-ink: #0b0b0b; --soft: #26282b; --soft-on: #36393d; }

@@ -34,21 +34,23 @@ class Window : Form {
   [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
   const string REPO = "https://github.com/fourfourdev/upgrade-your-deck", HOST = "start.example";      // .example never exists on the internet: the page can only come from the folder
-  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, memo; readonly Color back; readonly Choices choices; readonly WebView2 view = new WebView2(); readonly Guide guide = new Guide(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), data, url, memo; readonly Color back, night; string names; readonly Choices choices; readonly WebView2 view = new WebView2(); readonly Guide guide = new Guide(); readonly JavaScriptSerializer json = new JavaScriptSerializer();
   readonly AutoResetEvent look = new AutoResetEvent(false); readonly List<Sign> signs = new List<Sign>(); readonly Stopwatch clock = Stopwatch.StartNew(); readonly string[] pair = { "", "" };      // the chosen left and right screen
   volatile bool closing; bool page, hidden, wasHere; Facts facts; string driver = "", shown = "", now = ""; long blocks = -1; List<Place> all = new List<Place>();
   public Window() {
     data = File.Exists(Path.Combine(dir, "installed.txt")) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Upgrade Your Deck") : Path.Combine(dir, "data"); choices = new Choices(data); memo = Path.Combine(data, "start-window.txt");
     int port; if (!int.TryParse(Environment.GetEnvironmentVariable("UYD_PORT"), out port)) port = 8790; url = "http://127.0.0.1:" + port;
     guide.Version = Read(Path.Combine(dir, "VERSION")).Trim(); string old = Read(memo); guide.First = old == ""; guide.LidOk = old.Contains("lid"); guide.FullOk = old.Contains("full");
-    Match b = Regex.Match(Read(Path.Combine(dir, "app", "ui", "look.css")), @"--back:\s*#([0-9a-fA-F]{6})"); back = Color.FromArgb(255, Color.FromArgb(b.Success ? Convert.ToInt32(b.Groups[1].Value, 16) : 0xDCDCDC));      // the whole look is in look.css
+    string css = Read(Path.Combine(dir, "app", "ui", "look.css")); back = Colour(css, "back", 0xFFFFFF); night = Colour(css, "night", 0x0D0E0F);      // the whole look is in look.css
     float k; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; Rectangle w = Screen.PrimaryScreen.WorkingArea;
     Text = Program.TITLE; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); BackColor = back; AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.CenterScreen;
     MinimumSize = new Size((int)Math.Min(900 * k, w.Width), (int)Math.Min(600 * k, w.Height)); Size = new Size((int)Math.Min(1280 * k, w.Width * .94), (int)Math.Min(800 * k, w.Height * .94));
     view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = back; Controls.Add(view);
-    HandleCreated += delegate { int c = back.R | back.G << 8 | back.B << 16; DwmSetWindowAttribute(Handle, 35, ref c, 4); };      // the title bar in the same colour, Windows 11
+    HandleCreated += delegate { Frame(back); };
     Shown += delegate { Open(); }; FormClosing += delegate { closing = true; look.Set(); Signs(""); }; Activated += delegate { if (wasHere) TopMost = true; };
   }
+  static Color Colour(string css, string name, int other) { Match m = Regex.Match(css, "--" + name + @":\s*#([0-9a-fA-F]{6})"); return Color.FromArgb(255, Color.FromArgb(m.Success ? Convert.ToInt32(m.Groups[1].Value, 16) : other)); }
+  void Frame(Color x) { int c = x.R | x.G << 8 | x.B << 16; DwmSetWindowAttribute(Handle, 35, ref c, 4); c = x.GetBrightness() < .5f ? 1 : 0; DwmSetWindowAttribute(Handle, 20, ref c, 4); }      // the title bar in the colour of the page, Windows 11. A dark one gets light buttons
   static string Read(string f) { try { return File.ReadAllText(f); } catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; } }
   void Remember() { try { Directory.CreateDirectory(data); File.WriteAllText(memo, "seen" + (guide.LidOk ? " lid" : "") + (guide.FullOk ? " full" : "")); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
   protected override void WndProc(ref Message m) {
@@ -84,11 +86,13 @@ class Window : Form {
   }
   Dictionary<string, object> Status(int ms) {
     var q = (HttpWebRequest)WebRequest.Create(url + "/status"); q.Timeout = ms; q.Proxy = null; q.KeepAlive = false; using (var a = q.GetResponse()) using (var r = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) return new JavaScriptSerializer().DeserializeObject(r.ReadToEnd()) as Dictionary<string, object>; }
+  // Windows needs two seconds to say that nobody answers on a port. The list of open ports is there at once
+  bool Listening() { int port = new Uri(url).Port; try { return Array.Exists(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(), delegate(IPEndPoint x) { return x.Port == port; }); } catch (System.Net.NetworkInformation.NetworkInformationException) { return true; } }
   // asked right before the music would stop: the last look can be some seconds old
   int PlayingNow() { try { object v; var s = Status(700); return s != null && s.TryGetValue("playing", out v) ? Convert.ToInt32(v) : 0; } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } return facts.Playing; }
   Facts Look() {
     var f = new Facts(); try {
-      var s = Status(1500); if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
+      var s = Listening() ? Status(1500) : null; if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
         if (s.TryGetValue("playing", out v)) f.Playing = Convert.ToInt32(v); if (s.TryGetValue("version", out v)) f.Version = v as string ?? ""; if (s.TryGetValue("error", out v)) f.Error = v as string ?? ""; }
     } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } if (!f.On) blocks = -1;
     foreach (Check c in Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true)) { bool stop = c.State == "stop"; switch (c.Id) {
@@ -124,7 +128,7 @@ class Window : Form {
   // ---- show it ----
   void Step() {
     if (!page || facts == null || closing) return; LookAtScreens(facts); now = guide.Next(facts, clock.Elapsed.TotalSeconds); if (guide.First && now != "hello") { guide.First = false; Remember(); }
-    Settle(facts.Here); Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved }, { "here", facts.Here } });
+    Settle(facts.Here); Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "names", names ?? (names = Checks.Names(Checks.Known(dir))) }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved }, { "here", facts.Here } });
     if (t != shown) { shown = t; view.CoreWebView2.PostWebMessageAsJson(t); }
   }
   // letters on the real screens while they are being chosen
@@ -155,6 +159,7 @@ class Window : Form {
 
   // ---- do it ----
   void Do(string what, string side) {
+    if (what == "frame") { Frame(side == "night" ? night : back); return; }
     if (what == "ready") { page = true; shown = ""; Step(); return; } if (!page || facts == null || guide.Busy != "") return;
     List<Place> extra = Extra(); switch (what) {
       case "start": if (now != "ready" && now != "full" && now != "failed") break; guide.Failed = false; if (!guide.FullOk && now != "full" && facts.Saved != "laptop") { guide.Full = true; break; } if (guide.Full) { guide.FullOk = true; guide.Full = false; Remember(); } Start(); break;
@@ -179,7 +184,7 @@ class Window : Form {
       case "lid": Go(Path.Combine(Environment.SystemDirectory, "control.exe"), "/name Microsoft.PowerOptions /page pageGlobalSettings"); break;
       case "driver": if (driver.StartsWith("https://")) Go(driver); break;
       case "chrome": Go("https://www.google.com/chrome/"); break;
-      case "tell": Go(REPO + "/issues/new?template=bug.yml"); break;
+      case "tell": Go(REPO + "/issues/new?template=" + (facts.Controller == "" && facts.Other != "" ? "controller.yml&model=" + Uri.EscapeDataString(facts.Other) : "bug.yml")); break;
       case "download": Go(REPO + "/releases/latest"); break;
       case "log": Directory.CreateDirectory(data); Go(data); break;
       case "help": Go(REPO + "#readme"); break;

@@ -1,10 +1,11 @@
 // The setup as a real 3D scene: laptop, stick, controller with cable, two screens. guide.js says what to show, this file moves it there.
-// Lengths in millimetres. The parts come from setup.glb, one node per movable part, so better models only replace that file.
+// Lengths in millimetres. The parts come from models\, one file per thing and one node per movable part, so better models only replace a file.
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/loaders/GLTFLoader.js';
+import { mergeGeometries } from './lib/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);      // Blender (z up) to three (y up)
-const FLOOR = -55, LAP = V(0, 460, FLOOR), LAPS = 1.22;
+const FLOOR = -55, LAP = V(0, 460, FLOOR), LAPS = 1.12;
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const ease = { out: t => 1 - Math.pow(1 - t, 4), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, snap: t => { const c = 1.35; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, lin: t => t };
 
@@ -17,40 +18,48 @@ export class Val {
   set(v) { this.v = this.to = v; this.t1 = 0; vals.delete(this); wake(); return this; }
   step() { if (now < this.t0) return; const t = Math.min(1, (now - this.t0) / (this.t1 - this.t0)); this.v = this.from + (this.to - this.from) * this.e(t); if (t >= 1) { this.v = this.to; this.t1 = 0; vals.delete(this); } }
 }
+// day while things are set up, night while the music plays: { light-room: [day, night], ... } from look.css
 let now = performance.now(), busy = true; const wake = () => { busy = true; };
 
-export async function makeScene(canvas) {
-  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
-  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.AgXToneMapping; r.toneMappingExposure = num('exposure'); r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap; r.setClearColor(0, 0);
+export async function makeScene(canvas, name) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'low-power' });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap; r.setClearColor(0, 0);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 100, 9000);
 
   // studio light: a few soft boxes, seen by the shiny parts as reflections
-  { const s = new THREE.Scene(); s.background = new THREE.Color(.34, .34, .345);
-    const box = (x, y, z, w, h, e) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(look('light')).multiplyScalar(e), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
-    box(-5, 8, -5, 9, 4, 7); box(8, 3, -2, .7, 7, 12); box(-6, 4, 9, 8, 4, 2.2); box(0, 2.2, -9, 14, .6, 9); box(7, 6, 6, 3, 6, 1.6);
-    const p = new THREE.PMREMGenerator(r); scene.environment = p.fromScene(s, .025).texture; scene.environmentIntensity = num('light-room'); p.dispose(); }
-  const sun = new THREE.DirectionalLight(look('light'), num('light-sun')); sun.position.set(-520, 1500, -520); sun.target.position.set(0, 0, -160); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 14; sun.shadow.blurSamples = 20; sun.shadow.bias = -.0004; sun.shadow.normalBias = 2;
+  const room = floor => { const s = new THREE.Scene(); s.background = new THREE.Color(.34, .34, .345);
+    const add = (x, y, z, w, h, c) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); }, box = (x, y, z, w, h, e) => add(x, y, z, w, h, new THREE.Color(look('light')).multiplyScalar(e));
+    add(0, -3, .001, 60, 60, floor); box(-5, 8, -5, 9, 4, 7); box(8, 3, -2, .7, 7, 12); box(-6, 4, 9, 8, 4, 2.2); box(0, 2.2, -9, 14, .6, 9); box(7, 6, 6, 3, 6, 1.6);
+    const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .025).texture; p.dispose(); return t; };
+  const day = room(new THREE.Color(look('back')).multiplyScalar(num('light-bounce'))), dusk = room(new THREE.Color(look('night'))); scene.environment = day;      // the table shines back up in its own colour
+  const L = Object.fromEntries(['light-room', 'light-sun', 'light-fill', 'exposure', 'shadow'].map(n => [n, new Val(num(n))])); const mood = (night, ms) => { scene.environment = night ? dusk : day; for (const n in L) L[n].go(num(night ? 'night-' + n : n), ms, 'inout'); };
+  const sun = new THREE.DirectionalLight(look('light')); sun.position.set(-520, 1500, -520); sun.target.position.set(0, 0, -160); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 7; sun.shadow.blurSamples = 12; sun.shadow.bias = -.0004; sun.shadow.normalBias = 2; sun.shadow.autoUpdate = false;
   Object.assign(sun.shadow.camera, { left: -760, right: 760, top: 760, bottom: -760, near: 300, far: 2900 }); scene.add(sun, sun.target);
-  const fill = new THREE.DirectionalLight(look('light'), num('light-fill')); fill.position.set(500, 700, 1100); scene.add(fill);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: num('shadow') })); floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true; floor.renderOrder = -2; scene.add(floor);
+  const fill = new THREE.DirectionalLight(look('light')); fill.position.set(500, 700, 1100); scene.add(fill); sun.layers.enable(1); fill.layers.enable(1);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial()); floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true; floor.renderOrder = -2; scene.add(floor);
 
-  const gltf = await new GLTFLoader().loadAsync('./setup.glb'), G = {}; gltf.scene.updateMatrixWorld(true);
-  const take = n => gltf.scene.getObjectByName('E_' + n);
-  const groups = { laptop: ['laptop', 'deckel'], stick: ['stick'], controller: ['controller', 'jogL', 'jogR'], left: ['screenL'], right: ['screenR'] };
+  const loader = new GLTFLoader(), load = async n => { const g = (await loader.loadAsync(`./models/${n}.glb`)).scene; g.updateMatrixWorld(true); return n => g.getObjectByName('E_' + n); };
+  // a controller is in the picture as soon as models has a file with its name. Without one the DDJ-1000 stands in
+  const file = n => load(n.toLowerCase()); name ||= 'DDJ-1000';
+  const [lap, usb, wire, ddj] = await Promise.all([...['laptop', 'stick', 'cable'].map(load), file(name).catch(() => file(name = 'DDJ-1000'))]);
 
-  const GHOST = num('ghost-strength'), CONTACT = num('shadow-contact');
+  const GHOST = num('ghost-strength'), MISSING = num('missing-strength'), QUIET = new THREE.Color(look('ghost')), WANTED = new THREE.Color(look('missing')), CONTACT = num('shadow-contact');
   // ---- one part: solid, a ghost (missing, with an outline) or quiet (there, but not the topic now) ----
+  // written like this a part can fade without a new shader, which would stop the picture for a moment
+  const parts = [], SEE = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
   class Part {
-    constructor(name, nodes, from, shadow) {
-      this.name = name; this.g = new THREE.Group(); this.in = new Val(0); this.solid = new Val(0); this.ghost = new Val(0); this.line = new Val(0); this.from = from; this.mats = []; this.ghosts = []; this.home = new THREE.Vector3(); this.tilt = 0;
-      for (const n of nodes) this.g.add(n); scene.add(this.g);
-      const seen = new Map(), all = []; this.g.traverse(o => o.isMesh && all.push(o));
-      for (const o of all) {
-        if (!seen.has(o.material)) { const m = o.material.clone(); tune(m); seen.set(o.material, m); this.mats.push(m); }
-        o.material = seen.get(o.material); o.castShadow = o.receiveShadow = true;
-        const pre = new THREE.Mesh(o.geometry, PRE), gh = new THREE.Mesh(o.geometry, this.gm ||= new THREE.MeshStandardMaterial({ color: look('ghost'), roughness: .8, transparent: true, opacity: .2, depthWrite: false, depthFunc: THREE.LessEqualDepth, polygonOffset: true, polygonOffsetFactor: -1 }));
-        pre.renderOrder = 5; gh.renderOrder = 6; pre.layers.enable(1); this.ghosts.push(pre, gh); o.add(pre, gh); (this.meshes ||= []).push(o);
-      }
+    constructor(nodes, from, shadow) {
+      parts.push(this); this.g = new THREE.Group(); this.in = new Val(0); this.solid = new Val(0); this.ghost = new Val(0); this.line = new Val(0); this.from = from; this.mats = []; this.ghosts = []; this.home = new THREE.Vector3(); this.in.casts = this.solid.casts = true;
+      // one merged mesh per movable node draws the depth, the shadow, the ghost and the mask for the outline. The many small materials are only drawn once
+      this.gm = new THREE.MeshStandardMaterial({ color: look('ghost'), roughness: 1, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, stencilWrite: true, stencilRef: parts.length, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp }); this.meshes = []; this.pres = [];
+      const seen = new Map(); for (const n of nodes) {
+        n.updateWorldMatrix(true, true); const back = n.matrixWorld.clone().invert(), all = [], geo = []; n.traverse(o => o.isMesh && all.push(o)); this.g.add(n);
+        for (const o of all) {
+          if (!seen.has(o.material)) { const m = Object.assign(o.material.clone(), SEE); seen.set(o.material, m); this.mats.push(m); } o.material = seen.get(o.material); o.receiveShadow = true; this.meshes.push(o);
+          const g = new THREE.BufferGeometry(); g.setIndex(o.geometry.index); for (const a of ['position', 'normal']) g.setAttribute(a, o.geometry.attributes[a].clone()); geo.push(g.applyMatrix4(back.clone().multiply(o.matrixWorld)));
+        }
+        const one = mergeGeometries(geo), pre = new THREE.Mesh(one, PRE), gh = new THREE.Mesh(one, this.gm); gh.renderOrder = 6; pre.layers.enable(1); this.pres.push(pre); this.ghosts.push(gh); n.add(pre, gh);
+      } scene.add(this.g);
       // soft contact shadow, gets lighter when the part is lifted
       this.contact = new THREE.Mesh(new THREE.PlaneGeometry(shadow[2], shadow[3]), new THREE.MeshBasicMaterial({ map: blob(shadow[2], shadow[3], shadow[4]), transparent: true, depthWrite: false, opacity: 0 })); this.contact.rotation.x = -Math.PI / 2; this.contact.position.set(shadow[0], FLOOR + .4, shadow[1]); this.contact.renderOrder = -1; scene.add(this.contact);
     }
@@ -63,38 +72,51 @@ export async function makeScene(canvas) {
       wake();
     }
     step() {
-      const k = 1 - this.in.v; this.g.position.copy(this.home).addScaledVector(this.from, k); const s = this.solid.v, on = s > .004, full = s > .996; if (full !== this.full) { this.full = full; for (const m of this.mats) { m.transparent = !full; m.needsUpdate = true; } for (const o of this.meshes) o.renderOrder = full ? 0 : 5.5; }      // fading: the depth is drawn first, so nothing inside shines through
+      const k = 1 - this.in.v; this.g.position.copy(this.home).addScaledVector(this.from, k); const s = this.solid.v, on = s > .004, full = s > .996; if (full !== this.full) { this.full = full; for (const m of this.mats) m.transparent = !full; for (const o of this.meshes) o.renderOrder = full ? 0 : 5.5; }      // fading: the depth is drawn first, so nothing inside shines through
       for (const m of this.mats) m.opacity = s;
-      for (const o of this.meshes) { o.material.visible = on; o.castShadow = s > .5; }
-      const g = this.ghost.v * (1 - s * .9), gv = g > .01, fade = on && !full; this.gm.opacity = GHOST * g; for (const o of this.ghosts) o.visible = gv || fade && o.material === PRE;
+      for (const m of this.mats) m.visible = on;
+      const g = this.ghost.v * (1 - s * .9), gv = g > .01; this.gm.opacity = (GHOST + (MISSING - GHOST) * this.line.v) * g; this.gm.color.lerpColors(QUIET, WANTED, this.line.v); this.gm.color.multiplyScalar(1 - .82 * this.line.v); this.gm.emissive.copy(WANTED).multiplyScalar(.72 * this.line.v); this.gm.envMapIntensity = 1 - .7 * this.line.v; for (const o of this.ghosts) o.visible = gv; for (const o of this.pres) { o.visible = gv || on; o.castShadow = s > .5; o.renderOrder = full ? -1 : 5; }
       this.contact.material.opacity = Math.max(s, this.ghost.v * .18) * CONTACT * Math.max(0, 1 - Math.abs(k) * 1.6);
     }
   }
-  const PRE = new THREE.MeshBasicMaterial({ colorWrite: false });
+  const PRE = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: .5, polygonOffsetUnits: 1 }), all = (get, ...n) => n.map(get), xyz = (n, s = 1) => n.getWorldPosition(new THREE.Vector3()).multiplyScalar(s);
+  const stickIn = LAP.clone().add(xyz(lap('buchse_Laptop_USBA_links'), LAPS)), port = LAP.clone().add(xyz(lap('buchse_Laptop_USBC_rechts'), LAPS));      // the sockets, as they are in the models
+  // the displays in the jog wheels: one canvas per side for every controller that has them, drawn by guide.js. The wheels themselves stand still, they have no motor
+  const J = {}; for (const n of ['left', 'right']) { const c = document.createElement('canvas'); c.width = c.height = 512; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = r.capabilities.getMaxAnisotropy(); J[n] = { c, x: c.getContext('2d'), t }; }
+  const Controller = get => { const more = { back: xyz(get('buchse_Controller_USB_B')), at: all(get, 'screenL', 'screenR').map(o => xyz(o)) }; const p = Object.assign(new Part(all(get, 'controller', 'jogL', 'jogR'), new THREE.Vector3(0, 90, 460), [0, 180, 920, 580, 52]), more); for (const m of p.mats) { const n = /BILD_Jog_links/.test(m.name) ? 'left' : /BILD_Jog_rechts/.test(m.name) ? 'right' : ''; if (n) { m.emissiveMap = J[n].t; m.emissiveIntensity = 1.2; m.envMapIntensity = .25; m.needsUpdate = true; } } return p; };
+  // what holds the screens is in mount.js. Without that file two plain feet stand in for it
+  { const c = new THREE.Box3().setFromObject(ddj('controller')), M = await import('./mount.js').then(m => m.default(THREE, mergeGeometries), () => 0);
+    for (const n of ['screenL', 'screenR']) { const o = ddj(n), at = xyz(o); let m; o.traverse(x => { if (!x.isMesh || x.material.name === 'BILD') return; m ||= x.material; if (M) x.geometry = M.make(-at.y, c.min.z - at.z); });
+      if (!M) for (const x of [-46, 46]) { const f = new THREE.Mesh(new THREE.BoxGeometry(15, 36, 7), m); f.position.set(x, -58, 26); o.add(f); } } }
+  const first = Controller(ddj), KIND = { [name]: first };
   const P = {
-    laptop: new Part('laptop', groups.laptop.map(take), new THREE.Vector3(0, 60, -420), [0, LAP.z + 139, 620, 480, 42]),
-    stick: new Part('stick', groups.stick.map(take), new THREE.Vector3(-190, 0, 0), [-262, 0, 130, 50, 10]),
-    controller: new Part('controller', groups.controller.map(take), new THREE.Vector3(0, 90, 460), [0, 186, 920, 570, 52]),
-    left: new Part('left', groups.left.map(take), new THREE.Vector3(0, 240, 0), [-232, -30, 190, 60, 16]),
-    right: new Part('right', groups.right.map(take), new THREE.Vector3(0, 240, 0), [232, -30, 190, 60, 16]),
+    laptop: new Part(all(lap, 'laptop', 'deckel'), new THREE.Vector3(0, 60, -420), [0, LAP.z + 118, 560, 450, 42]),
+    stick: new Part(all(usb, 'stick'), new THREE.Vector3(-190, 0, 0), [stickIn.x - 36, stickIn.z, 120, 48, 10]),
+    controller: first,
+    left: new Part(all(ddj, 'screenL'), new THREE.Vector3(0, 240, 0), [first.at[0].x, -30, 190, 60, 16]),
+    right: new Part(all(ddj, 'screenR'), new THREE.Vector3(0, 240, 0), [first.at[1].x, -30, 190, 60, 16]),
   };
-  P.laptop.home.copy(LAP); P.laptop.g.scale.setScalar(LAPS);
-  const socket = LAP.clone().add(V(-165, -46, 3).multiplyScalar(LAPS)); P.stick.home.copy(socket); P.stick.g.scale.setScalar(LAPS); P.stick.contact.position.set(socket.x - 50, FLOOR + .4, socket.z);
-  const node = n => { for (const p of Object.values(P)) { const o = p.g.getObjectByName('E_' + n); if (o) return o; } };
-  const lid = node('deckel'), jogs = [node('jogL'), node('jogR')], lidV = new Val(-16), spin = new Val(0); let turn = 0;
+  P.laptop.home.copy(LAP); P.laptop.g.scale.setScalar(LAPS); P.stick.home.copy(stickIn).x += 11.75 * LAPS; P.stick.g.scale.setScalar(LAPS);
+  const node = n => { for (const p of parts) { const o = p.g.getObjectByName('E_' + n); if (o) return o; } };
+  const lid = node('deckel'), lidV = new Val(-16), spin = new Val(0); lidV.casts = true; let played = 0;
+  // the controller in the picture is the one on the table
+  async function kind(n) {
+    if (!n || KIND[n] === P.controller) return; if (!KIND[n]) { const get = await file(n).catch(() => 0); if (!get) { KIND[n] = KIND['DDJ-1000'] || first; return; } if (!KIND[n]) { KIND[n] = Controller(get); await r.compileAsync(scene, cam); } }
+    const a = P.controller, b = KIND[n]; if (a === b) return; for (const k of ['in', 'solid', 'ghost', 'line']) { const v = a[k]; b[k].set(v.v); if (v.to !== v.v) b[k].go(v.to, 500, 'inout'); a[k].set(0); } b.how = a.how; a.how = 0; P.controller = b; lastPlug = -1;
+    [P.left, P.right].forEach((p, i) => { p.home.x = b.at[i].x - first.at[i].x; p.contact.position.x = b.at[i].x; }); wake();
+  }
 
-  const swap = new Val(0), GAP = P.right.g.getObjectByName('E_screenR').position.x - P.left.g.getObjectByName('E_screenL').position.x;      // 1: the two screens have changed places
+  const swap = new Val(0), GAP = () => P.controller.at[1].x - P.controller.at[0].x; swap.casts = true;      // 1: the two screens have changed places
   // ---- cable: grows out of the controller, then the plug snaps into the laptop ----
-  const plug = new Val(0), CAB = new THREE.MeshStandardMaterial({ color: 0x070708, roughness: .42 }), STEEL = new THREE.MeshStandardMaterial({ color: 0x9a9a9c, metalness: 1, roughness: .28 });
-  const port = LAP.clone().add(V(165, -60, 6).multiplyScalar(LAPS)), back = V(190, -2, -22);
-  const head = new THREE.Group(); { const b = new THREE.Mesh(new THREE.CapsuleGeometry(5.2, 24, 8, 20), CAB); b.rotation.z = Math.PI / 2; b.scale.set(.78, 1, 1.25); b.position.x = 24; const t = new THREE.Mesh(new THREE.BoxGeometry(12, 3.4, 10), STEEL); t.position.x = 4; head.add(b, t); head.traverse(o => o.castShadow = true); }
-  const tube = new THREE.Mesh(new THREE.BufferGeometry(), CAB); tube.castShadow = true; scene.add(tube, head); let lastPlug = -1, lastIn = -1;
+  const plug = new Val(0), CAB = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: .5 }); plug.casts = true;
+  const head = new THREE.Group(), tail = wire('stecker_b'), a0 = wire('stecker_a'); a0.position.set(0, 0, 0); a0.rotation.set(0, Math.PI, 0); a0.scale.setScalar(LAPS); head.add(a0); tail.position.set(0, 0, 0); tail.rotation.set(0, -Math.PI / 2, 0); for (const o of [head, tail]) o.traverse(o => { o.castShadow = o.isMesh; });
+  const tube = new THREE.Mesh(new THREE.BufferGeometry(), CAB); tube.castShadow = true; scene.add(tube, head, tail); let lastPlug = -1, lastIn = -1;
   function cable() {
-    const c = P.controller, k = plug.v, off = 1 - k; const vis = c.solid.v > .4; tube.visible = head.visible = vis; if (!vis || (k === lastPlug && c.in.v === lastIn)) return; lastPlug = k; lastIn = c.in.v;
-    head.position.copy(port).add(new THREE.Vector3(off * 150, Math.sin(Math.min(1, off * 1.4) * Math.PI) * 18 - Math.min(1, off * 3) * 4, off * 60)); head.rotation.y = -off * .9;
-    const e = new THREE.Vector3(44, 0, 0).applyEuler(head.rotation).add(head.position), e2 = new THREE.Vector3(96, 0, 0).applyEuler(head.rotation).add(head.position), a = back.clone().add(c.g.position);
-    const curve = new THREE.CatmullRomCurve3([a, a.clone().add(new THREE.Vector3(2, -10, -34)), new THREE.Vector3(a.x + 34, FLOOR + 4, a.z - 86), new THREE.Vector3(330 + off * 30, FLOOR + 4, (a.z - 110 + port.z) / 2), e2.setY(Math.max(FLOOR + 4, e2.y - 3)), e], false, 'centripetal');
-    tube.geometry.dispose(); tube.geometry = new THREE.TubeGeometry(curve, 90, 3.1, 12);
+    const c = P.controller, k = plug.v, off = 1 - k; const vis = c.solid.v > .4; tube.visible = head.visible = tail.visible = vis; if (!vis || (k === lastPlug && c.in.v === lastIn)) return; lastPlug = k; lastIn = c.in.v;
+    tail.position.copy(c.back).add(c.g.position); head.position.copy(port).add(new THREE.Vector3(off * 150, Math.sin(Math.min(1, off * 1.4) * Math.PI) * 18 - Math.min(1, off * 3) * 4, off * 60)); head.rotation.y = -off * .9;
+    const e = new THREE.Vector3(33.6 * LAPS, 0, 0).applyEuler(head.rotation).add(head.position), e2 = new THREE.Vector3(84, 0, 0).applyEuler(head.rotation).add(head.position), a = tail.position.clone(); a.z -= 37.6; const y = FLOOR + 3, z = a.z - 60;
+    const curve = new THREE.CatmullRomCurve3([a, a.clone().add(new THREE.Vector3(2, -4, -20)), new THREE.Vector3(a.x + 34, y, z), new THREE.Vector3(70, y, z - 16), new THREE.Vector3(232, y, z - 60), new THREE.Vector3(290 + off * 40, y, (z + port.z) / 2 - 20), e2.setY(Math.max(y, e2.y - 4)), e], false, 'centripetal');
+    tube.geometry.dispose(); tube.geometry = new THREE.TubeGeometry(curve, 110, 2.3, 10);
   }
 
   // ---- displays: canvases on the laptop and on the two screens ----
@@ -102,7 +124,7 @@ export async function makeScene(canvas) {
     const o = node(n), c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     const uv = [], p = o.geometry.attributes.position; o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox, s = bb.getSize(new THREE.Vector3()), tall = s.y > s.z ? 'y' : 'z';
     for (let i = 0; i < p.count; i++) { const v = tall === 'y' ? (p.getY(i) - bb.min.y) / s.y : (bb.max.z - p.getZ(i)) / s.z; uv.push((p.getX(i) - bb.min.x) / s.x, v); }
-    o.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const m = o.material; m.color.set(0); m.roughness = .16; m.metalness = 0; m.emissive = new THREE.Color(1, 1, 1); m.emissiveMap = t; m.emissiveIntensity = 1.15; m.envMapIntensity = .55; m.needsUpdate = true;
+    o.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const m = o.material; m.color.set(0); m.roughness = .16; m.metalness = 0; m.emissive = new THREE.Color(1, 1, 1); m.emissiveMap = t; m.emissiveIntensity = 1.15; m.envMapIntensity = n === 'bild_deckel' ? .12 : .3; m.needsUpdate = true;
     return { c, x: c.getContext('2d'), t, m, o, light: new Val(0) };
   }
   const D = { laptop: display('bild_deckel', 1280, 800), left: display('bild_screenL', 1024, 600), right: display('bild_screenR', 1024, 600) };
@@ -115,34 +137,36 @@ export async function makeScene(canvas) {
 
   // ---- camera: a few places it travels between ----
   const VIEWS = {      // where the camera is, what it looks at, lens. The picture is shifted to the right, so the text on the left stays free
-    all: [[-190, 1560, 1880], [0, -30, -120], 23], laptop: [[-170, 740, 760], [0, 90, -430], 24], screens: [[-70, 760, 1330], [0, 40, 10], 23.5], controller: [[-260, 1080, 1560], [0, -10, 120], 23], stick: [[-560, 520, 380], [-215, -10, -500], 21], live: [[-120, 1330, 1960], [0, -10, -90], 23] };
+    all: [[-230, 1400, 1760], [30, 10, -105], 24], laptop: [[-190, 760, 900], [10, 90, -400], 27.5], screens: [[-80, 1030, 1430], [0, 98, 0], 25.6], controller: [[-300, 1190, 1500], [60, 60, 40], 26.5], stick: [[-330, 720, 300], [-110, 50, -390], 25], live: [[-150, 1090, 1660], [10, 40, -45], 23.5] };
   const C = {}; for (const [i, a] of ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'f'].entries()) C[a] = new Val([...VIEWS.all[0], ...VIEWS.all[1], VIEWS.all[2]][i]);
   const mouse = { x: 0, y: 0, sx: 0, sy: 0 }; addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - .5; mouse.y = e.clientY / innerHeight - .5; wake(); });
   function view(name, ms = 1300) { const v = VIEWS[name], a = [...v[0], ...v[1], v[2]]; ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'f'].forEach((k, i) => C[k].go(a[i], ms, 'inout')); }
   const size = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; r.setSize(w, h, false); cam.aspect = w / h; const d = r.getDrawingBufferSize(new THREE.Vector2()); mask.setSize(d.x, d.y); lineM.uniforms.px.value.set(r.getPixelRatio() / d.x, r.getPixelRatio() / d.y); wake(); }; addEventListener('resize', size); size();
 
   const ray = new THREE.Raycaster(); const at = e => { const b = canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), cam); for (const n of ['left', 'right', 'stick', 'laptop', 'controller']) if (P[n].solid.v > .5 && ray.intersectObject(P[n].g, true).length) return n; return null; };
-  const paint = {}; let last = 0, frames = 0;
+  // a laptop that cannot keep up gets a slightly coarser picture instead of a jerky one. A few seconds later it is tried sharp again
+  const sharp = r.getPixelRatio(); let few = 0, sum = 0, retry = 0; const ratio = v => { r.setPixelRatio(v); size(); };
+  const again = () => { clearTimeout(retry); retry = setTimeout(() => vals.size ? again() : ratio(sharp), 8000); };
+  const slow = ms => { if (!vals.size || ms > 250) return; sum += ms; if (++few < 40) return; const pr = r.getPixelRatio(), low = Math.min(1, sharp); if (sum / few > 28 && pr > low) { ratio(Math.max(low, pr * .7)); again(); } few = sum = 0; };
+  const jogs = { paint: null, again() { J.left.at = J.right.at = -1; wake(); } }, paint = {}; let turnOf = 0, last = 0, frames = 0;
   function loop(t) {
-    requestAnimationFrame(loop); now = t; const live = Object.values(P).some(p => p.line.v > .01) || spin.v > .001 || Object.keys(paint).length || Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > .002; if (!busy && !live && !vals.size) return; if (!vals.size && !busy && t - last < 30) return;
-    const dt = Math.min(60, t - last); last = t; busy = false; for (const v of vals) v.step();
+    requestAnimationFrame(loop); now = t; const live = parts.some(p => p.line.v > .01) || spin.v > .001 || Object.keys(paint).length || Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > .002; if (!busy && !live && !vals.size) return; if (!vals.size && !busy && t - last < 30) return;
+    const dt = Math.min(60, t - last); const moved = busy || vals.size || Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > .002; slow(t - last); last = t; busy = false;
     mouse.sx += (mouse.x - mouse.sx) * .06; mouse.sy += (mouse.y - mouse.sy) * .06;
-    for (const p of Object.values(P)) p.step(); { const k = swap.v, up = Math.sin(k * Math.PI) * 110; for (const [n, d] of [['left', 1], ['right', -1]]) { P[n].g.position.x += GAP * k * d; P[n].g.position.y += up; P[n].g.position.z += up * .8 * d; P[n].contact.position.x = d * -232 + GAP * k * d; if (k) P[n].contact.material.opacity *= 1 - up / 130; } } lid.rotation.x = -THREE.MathUtils.degToRad(lidV.v); turn += dt * .0034 * spin.v; for (const j of jogs) j.rotation.y = -turn; cable();
-    for (const [n, f] of Object.entries(paint)) { f(D[n].x, D[n].c, t); D[n].t.needsUpdate = true; } for (const d of Object.values(D)) d.m.emissiveIntensity = 1.15 * d.light.v;
-    const a = calm.matches ? 0 : 1; cam.position.set(C.px.v + mouse.sx * 150 * a, C.py.v - mouse.sy * 90 * a, C.pz.v); cam.fov = C.f.v * Math.max(1, 1.62 / cam.aspect); const W = canvas.clientWidth, H = canvas.clientHeight; cam.setViewOffset(W, H, W > 900 ? -W * .145 : -W * .1, 0, W, H); cam.lookAt(C.tx.v, C.ty.v, C.tz.v);
+    sun.shadow.needsUpdate = [...vals].some(v => v.casts) || !frames; for (const v of vals) v.step(); for (const p of parts) p.step(); { const k = swap.v, up = Math.sin(k * Math.PI) * 110; for (const [n, d] of [['left', 1], ['right', -1]]) { P[n].g.position.x += GAP() * k * d; P[n].g.position.y += up; P[n].g.position.z += up * .8 * d; P[n].contact.position.x = P.controller.at[d > 0 ? 0 : 1].x + GAP() * k * d; if (k) P[n].contact.material.opacity *= 1 - up / 130; } } lid.rotation.x = -THREE.MathUtils.degToRad(lidV.v); played += dt / 1000 * spin.v; cable();
+    turnOf = 1 - turnOf; for (const [n, f] of Object.entries(paint)) if (n !== ['left', 'right'][turnOf]) { f(D[n].x, D[n].c, t); D[n].t.needsUpdate = true; }
+    // a new picture for the graphics card costs time. So the wheels take turns, each one gets every fourth frame
+    if (jogs.paint && frames % 2) { const side = frames % 4 === 1 ? 'left' : 'right', j = J[side]; if (j.at !== played) { j.at = played; jogs.paint(j.x, j.c, side); j.t.needsUpdate = true; } } if (jogs.paint && (J.left.at !== played || J.right.at !== played)) wake(); for (const d of Object.values(D)) d.m.emissiveIntensity = 1.15 * d.light.v;
+    const a = calm.matches ? 0 : 1; cam.position.set(C.px.v + mouse.sx * 150 * a, C.py.v - mouse.sy * 90 * a, C.pz.v); const W = canvas.clientWidth, H = canvas.clientHeight, small = THREE.MathUtils.clamp((1250 - W) / 350, 0, 1); cam.fov = C.f.v * Math.max(1, 1.62 / cam.aspect) * (1 + small * .1); cam.setViewOffset(W, H, -W * (.13 + small * .025), -H * .09, W, H); cam.lookAt(C.tx.v, C.ty.v, C.tz.v);
+    scene.environmentIntensity = L['light-room'].v; sun.intensity = L['light-sun'].v; fill.intensity = L['light-fill'].v; r.toneMappingExposure = L.exposure.v; floor.material.opacity = L.shadow.v;
     r.render(scene, cam);
-    const g = Math.max(...Object.values(P).map(p => p.line.v)); if (g > .01) {
-      // mask: first everything that stands in front, black, then the missing part, white. The line runs around what is left
-      const vis = new Map(); for (const p of Object.values(P)) for (const o of p.ghosts) { vis.set(o, o.visible); o.visible = false; } const fl = floor.visible; floor.visible = false; for (const p of Object.values(P)) p.contact.visible = false;
-      r.shadowMap.autoUpdate = false; r.setRenderTarget(mask); r.setClearColor(0, 1); r.clear(); const solid = Object.values(P).filter(p => p.solid.v < .5).map(p => p.meshes).flat(); for (const o of solid) o.material.visible = false;
-      scene.overrideMaterial = BLACK; const off = solid.map(o => [o, o.layers.mask]); for (const o of solid) o.layers.mask = 0; r.render(scene, cam); for (const [o, m] of off) o.layers.mask = m;
-      for (const p of Object.values(P)) for (const o of p.ghosts) o.visible = vis.get(o) && p.line.v > .01; cam.layers.set(1); scene.overrideMaterial = WHITE; r.autoClear = false; r.render(scene, cam); r.autoClear = true;
-      r.setRenderTarget(null); r.setClearColor(0, 0); scene.overrideMaterial = null; cam.layers.set(0); r.shadowMap.autoUpdate = true; floor.visible = fl; for (const [o, v] of vis) o.visible = v; for (const p of Object.values(P)) p.contact.visible = true;
+    const g = Math.max(...parts.map(p => p.line.v)); if (g > .01) {
+      // mask: what stands in front black, the missing part white. The line runs around what is left. Only drawn again when something moved
+      if (moved) { const vis = new Map(); for (const p of parts) for (const o of p.pres) { vis.set(o, o.visible); const line = p.line.v > .01; o.visible = line || p.solid.v > .5; o.material = line ? WHITE : BLACK; } cam.layers.set(1); r.setRenderTarget(mask); r.setClearColor(0, 1); r.clear(); r.render(scene, cam); r.setRenderTarget(null); r.setClearColor(0, 0); cam.layers.set(0); for (const [o, v] of vis) { o.visible = v; o.material = PRE; } }
       lineM.uniforms.t.value = calm.matches ? .6 : t / 1000; lineM.uniforms.a.value = g; r.autoClear = false; r.render(scene2, cam2); r.autoClear = true; }
     frames++;
   }
-  requestAnimationFrame(loop);
-  function tune(m) { m.envMapIntensity = 1; const n = m.name; if (n === 'glas' || n === 'BILD') { m.roughness = .08; } if (n === 'vinyl') { m.color.setRGB(.012, .012, .013); m.roughness = .52; m.anisotropy = 0; m.envMapIntensity = .5; } if (n === 'seite') { m.color.setRGB(.045, .045, .048); m.roughness = .5; } if (n === 'ring') { m.emissive = new THREE.Color(.5, .5, .5); m.emissiveIntensity = .35; } }
-  function blob(w, h, soft) { const c = document.createElement('canvas'), k = 256 / Math.max(w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d'); x.filter = `blur(${soft * k}px)`; x.fillStyle = '#000'; const p = soft * 2.1 * k; x.fillRect(p, p, c.width - 2 * p, c.height - 2 * p); return new THREE.CanvasTexture(c); }
-  return { P, D, swap, view, plug, lid: lidV, spin, paint, at, wake, calm, info: () => ({ frames, tris: r.info.render.triangles, vals: vals.size }), THREE, cam, size };
+  await r.compileAsync(scene, cam); requestAnimationFrame(loop);
+  function blob(w, h, soft) { const c = document.createElement('canvas'), k = 256 / Math.max(w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d'); x.filter = `blur(${soft * k}px)`; x.fillStyle = '#000'; const p = soft * 2.9 * k; x.fillRect(p, p, c.width - 2 * p, c.height - 2 * p); return new THREE.CanvasTexture(c); }
+  return { P, D, swap, view, kind, mood, plug, lid: lidV, spin, jogs, played: () => played, paint, at, wake, calm, info: () => ({ frames, ratio: r.getPixelRatio(), tris: r.info.render.triangles, vals: vals.size }), THREE, cam, size };
 }

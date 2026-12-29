@@ -37,6 +37,7 @@ $c = New-Evening; Now $c 'lap' 0 | Out-Null; Choose $c @(, @(3, 'lap', $true)); 
 $c = New-Evening; Now $c 'lap a b' 2 | Out-Null; Choose $c @(@(1, 'a', $false), @(2, 'b', $false)); Same 'finding 3: two screens' (Now $c 'lap a b' 2) 'two'; Same 'finding 3: one is missing, ask' (Now $c 'lap a' 1) ' -right'; Choose $c @(, @(3, 'a', $false)); Same 'finding 3: only one tonight' (Now $c 'lap a' 1) 'one'
 Same 'finding 3: both are back' (Now $c 'lap a b' 2) 'two+new'; $c.Use(); Same 'finding 3: the old setup is used again' (File-Roles) '1a 2b'; Same 'finding 3: nothing to ask' (Now $c 'lap a b' 2) 'two'; Same 'laptop closed afterwards' (Now $c 'a b' 2) 'two'; Same 'both decks and a TV' (Now $c 'lap a b tv' 3) 'two'
 $c = New-Evening; Now $c 'a b' 2 | Out-Null; Choose $c @(@(1, 'b', $false), @(2, 'a', $false)); Same 'finding 4: closed at the first start, both full screen' (Now $c 'a b' 2) 'two'; Same 'finding 4: later the laptop is open' (Now $c 'lap a b' 2) 'two'
+$c = New-Evening; New-Item -ItemType Directory $tmp | Out-Null; Set-Content "$tmp\screens.json" '{"screens":[{"id":"a","role":3}],"with":"a|b|lap"}'; Same 'chosen with Setup.cmd: counts at the first look' (Now $c 'lap a b' 2) 'one'; Same 'and at the second' (Now $c 'lap a b' 2) 'one'
 $c = New-Evening; Now $c 'lap a' 1 | Out-Null; Choose $c @(, @(3, 'a', $false)); Same 'one screen, unplugged while playing' (Now $c 'lap' 0) ' -both'
 Set-Content "$tmp\screens.json" 'broken {' ; Same 'a broken file only means: known sets still count' (Now $c 'lap a' 1) 'one'
 Remove-Item $tmp -Recurse
