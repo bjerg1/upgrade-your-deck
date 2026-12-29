@@ -4,7 +4,7 @@
 
 **Two screens for your DDJ-1000. Plug in a USB stick and play, no rekordbox running.**
 
-[![Download 0.3.0 beta, experimental](https://img.shields.io/badge/Download_0.3.0_beta-experimental-FF4F00?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.0-beta/UpgradeYourDeck-Setup.exe)
+[![Download 0.3.1 beta, experimental](https://img.shields.io/badge/Download_0.3.1_beta-experimental-FF4F00?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.1-beta/UpgradeYourDeck-Setup.exe)
 [![Download beta 2, the older version](https://img.shields.io/badge/Beta_2-older-555555?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/tag/v0.2.0-beta)
 [![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Buy_me_a_coffee-Ko--fi-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/fourfourmusic)
 
@@ -18,10 +18,10 @@ Free and open source. Windows. DDJ-FLX10: early test.
 
 - **See your tracks where you play.** Waveforms, phase, time left and your library, right at your decks
 - **Keep your hands on the controller.** Browse, load, mix and scratch without touching the laptop
-- **Start with what you have.** It also runs in a window on your laptop, so you can try it before you buy screens
+- **Start with what you have.** No extra screens yet? Click **Play without screens** and the decks open in a window on your laptop. All you need is the controller and a stick
 
 > [!IMPORTANT]
-> **0.3.0 is experimental.** It brings an installer, a new start window and a first test for the DDJ-FLX10. This exact version has only been checked on computers, not on a real controller yet. Parts of it have run on my DDJ-1000. Play it at home, not at a gig.
+> **0.3.1 is experimental.** Version 0.3 brings an installer, a new start window and a first test for the DDJ-FLX10. This exact version has only been checked on computers, not on a real controller yet. Parts of it have run on my DDJ-1000. Play it at home, not at a gig.
 >
 > Rather have the version I've played with? Take [beta 2](https://github.com/fourfourdev/upgrade-your-deck/releases/tag/v0.2.0-beta). It's a ZIP file, only for the DDJ-1000: unpack it and start `Start.cmd`.
 
@@ -38,7 +38,7 @@ Free and open source. Windows. DDJ-FLX10: early test.
 
 You need Windows 10 or 11, the audio driver (ASIO) of your controller, Google Chrome to show the decks, and a USB stick **exported from rekordbox**.
 
-1. **Download** [`UpgradeYourDeck-Setup.exe`](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.0-beta/UpgradeYourDeck-Setup.exe) and run it. Windows warns you because the program is new and not signed yet: click **More info**, then **Run anyway**. [Why?](docs/WINDOWS-WARNING.md)
+1. **Download** [`UpgradeYourDeck-Setup.exe`](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.1-beta/UpgradeYourDeck-Setup.exe) and run it. Windows warns you because the program is new and not signed yet: click **More info**, then **Run anyway**. [Why?](docs/WINDOWS-WARNING.md)
 2. **Close rekordbox.** Only one program can use the controller at a time.
 3. **Plug in** your controller, the stick and your screens, if you have them.
 4. **Open Upgrade Your Deck** on your desktop. It shows you what is still missing. Then click **Play**.

@@ -25,7 +25,7 @@ body:
     attributes:
       label: Version
       description: It's at the top of the start window, and in the settings on the deck screens.
-      placeholder: 0.3.0 beta
+      placeholder: 0.3.1 beta
     validations: { required: true }
   - type: dropdown
     id: windows
