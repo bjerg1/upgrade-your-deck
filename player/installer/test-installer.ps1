@@ -1,5 +1,5 @@
 # Installs an older version, starts it, updates it while it runs, removes it, and checks after each step what is on the computer.
-# The older version is made from the current files once and kept in dist\test-old. Refuses to run when Upgrade Your Deck is already installed. Uses its own port, a player from another folder is not touched.
+# The older version is made from the current files once and kept in dist\test-old. Refuses to run when Upgrade Your Deck is already installed anywhere, or a player is running. Uses its own port, a player from another folder is not touched.
 #   -Umlauts   into a folder with umlauts and spaces, like the one of a user called Juergen
 #   -Dir       into any other folder
 param([switch]$Umlauts, [string]$Dir = "$env:LOCALAPPDATA\Programs\Upgrade Your Deck", [string]$Out = "$PSScriptRoot\..\dist")
@@ -12,7 +12,22 @@ $page = $null; $tmp = Join-Path ([IO.Path]::GetTempPath()) "uyd-test-$PID"; $scr
 function Is([string]$what, $ok) { if ($ok) { Write-Host "  [ OK ] $what" -ForegroundColor Green } else { $script:bad++; Write-Host "  [FAIL] $what" -ForegroundColor Red } }
 function Get-Own { @(Get-Process -Name 'player', 'Upgrade Your Deck' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Dir\", 'OrdinalIgnoreCase') }) }
 function Install([string]$file, [string]$name) { (Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$Dir`"", "/LOG=`"$tmp\$name.log`"" -Wait -PassThru).ExitCode }
-if ((Test-Path $key) -or (Test-Path -LiteralPath $Dir) -or (Test-Path -LiteralPath $data)) { Write-Host '  Upgrade Your Deck or its settings are already on this computer. Nothing was tested.' -ForegroundColor Yellow; exit 1 }
+# Never beside a real installation: not when it is in another folder, not when only its settings or icons are left, not while it or a player is running
+$there = @($key, $Dir, $data) + $icons + @(Get-ChildItem -Path "$env:LOCALAPPDATA\Programs\Upgrade Your Deck.exe", "$env:LOCALAPPDATA\Programs\*\Upgrade Your Deck.exe", "$env:LOCALAPPDATA\Programs\*\*\Upgrade Your Deck.exe" -ErrorAction SilentlyContinue | ForEach-Object FullName) | Where-Object { Test-Path -LiteralPath $_ }
+$there = @($there) + @(Get-Process -Name 'Upgrade Your Deck', 'player' -ErrorAction SilentlyContinue | ForEach-Object { "running: $($_.ProcessName) $($_.Path)" })
+if ($there) { Write-Host "  Upgrade Your Deck is already on this computer, or a player is running. Nothing was tested.`n    $($there -join "`n    ")" -ForegroundColor Yellow; exit 1 }
+# Leaves nothing behind, also after an error or Ctrl+C: Windows remembers the folder of an installation, and the next real one would go there
+function Clear-Test {
+  if ($other -and -not $other.HasExited) { Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue }
+  Get-Own | Stop-Process -Force -ErrorAction SilentlyContinue
+  $k = Get-ItemProperty $key -ErrorAction SilentlyContinue
+  if ($k -and "$($k.InstallLocation)".TrimEnd('\') -eq $Dir) { $u = "$($k.UninstallString)".Trim('"'); if (Test-Path -LiteralPath $u) { Start-Process $u -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait; Start-Sleep -Seconds 2 }; if (Test-Path $key) { Remove-Item $key -Recurse } }
+  $up = Split-Path $Dir; if ((Split-Path $up -Leaf) -ne 'Programs' -and (Test-Path -LiteralPath $up) -and -not (Get-ChildItem -LiteralPath $up -Force)) { Remove-Item -LiteralPath $up }      # the empty folder with the umlauts
+  # when something failed, the logs stay
+  $old = if ($script:bad) { $data, "$tmp\other", "$tmp\other-data", "$tmp\stage"; Write-Host "  The logs are in $tmp" } else { $data, $tmp }
+  foreach ($x in $old) { if (Test-Path -LiteralPath $x) { Remove-Item -LiteralPath $x -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+try {
 New-Item -ItemType Directory $tmp | Out-Null
 # a second player from another folder, which has to survive the update and the uninstall
 Copy-Item -LiteralPath "$Out\ddj1000-player-$version" "$tmp\other" -Recurse
@@ -73,9 +88,7 @@ Is 'nothing of it is running any more' (-not (Get-Own))
 Is 'the browser profile of the window is gone' (-not (Test-Path -LiteralPath "$data\window"))
 Is 'personal settings were kept, as promised for a silent uninstall' (Test-Path -LiteralPath "$data\test-setting.txt")
 Is 'a player from another folder still runs and answers' (Test-Other)
-if (-not $other.HasExited) { Stop-Process -Id $other.Id -Force; $other.WaitForExit(5000) | Out-Null }
-
-# only what this test made: the personal folder did not exist before
-Remove-Item -LiteralPath $data -Recurse -Force; if ($script:bad) { Remove-Item -LiteralPath "$tmp\other", "$tmp\other-data" -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  The logs are in $tmp" } else { Remove-Item -LiteralPath $tmp -Recurse -Force }
+} finally { Clear-Test }      # only what this test made: none of it existed before
+Is 'Windows does not remember the folder of this test' (-not (Test-Path $key) -and -not (Test-Path -LiteralPath $Dir) -and ((Split-Path (Split-Path $Dir) -Leaf) -eq 'Programs' -or -not (Test-Path -LiteralPath (Split-Path $Dir))))
 Write-Host $(if ($script:bad) { "`n  $script:bad checks failed.`n" } else { "`n  All checks passed.`n" }) -ForegroundColor $(if ($script:bad) { 'Red' } else { 'Green' })
 exit [int][bool]$script:bad

@@ -18,6 +18,7 @@ void asio_info(const char *name, char *out, int len);
  * -1 = no such driver installed, -2 = the driver does not start. Always call from the same thread */
 int asio_open(const char *name_part, const int *chs, int nch, AsioRender render, float *rate, int *block,
               char *name_out, int name_len);
+/* 0 or the error of the driver: -1000 no device, -999 malfunction, -997 wrong mode, -995 no clock, -994 no memory */
 int asio_start(void);
 /* 1 once after the driver asked to be opened again (new buffer size, sample rate, clock) */
 int asio_reset_wanted(void);

@@ -33,5 +33,6 @@ public class Choices {
   // it is fine as it is, do not ask again for these screens
   public void Stay() { var k = Read(known); k[with] = List(Value(Read(file), "screens")); Write(known, k); }
   public string[] Pair() { var p = new[] { "", "" }; foreach (var s in use ?? new List<Dictionary<string, object>>()) if (Role(s) == 1 || Role(s) == 2) p[Role(s) - 1] = Text(s, "id"); return p; }
+  public string Both() { foreach (var s in use ?? new List<Dictionary<string, object>>()) if (Role(s) == 3) return Text(s, "id"); return ""; }      // the one screen for both sides
   void Write(string f, object o) { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, json.Serialize(o), Encoding.ASCII); }
 }

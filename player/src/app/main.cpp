@@ -274,6 +274,7 @@ int main()
         return true;
     };
     io.disconnect = [&] { pl.ddj_ok = false; if (!dry) ddj_close(); std::lock_guard<std::mutex> l(sim_m); ctl.release(); };
+    int asio_told = 0;
     io.sound_on = [&](std::string& err) {
         if (dry) return true;
         float rate = 0;
@@ -281,8 +282,13 @@ int main()
         char name[80] = "";
         if (int e = asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = e == -1 ? dev->audio + " ASIO driver not found" : "The driver of the " + dev->name + " does not start";
         else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
-        else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
-        else say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames");
+        else if (int code = asio_start()) {
+            asio_close();
+            err = "The " + dev->name + " does not start the sound yet";
+            if (code != asio_told) say("ASIO error " + std::to_string(code));        // nur fürs Protokoll, und nicht bei jedem Versuch neu
+            asio_told = code;
+        }
+        else { asio_told = 0; say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
         return err.empty();
     };
     io.sound_off = [&] { if (!dry) asio_close(); };

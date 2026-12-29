@@ -2,7 +2,7 @@
 
 A DJ player for the Pioneer DDJ-1000 that works without rekordbox running. It reads a USB stick exported from rekordbox, plays through the sound card of the DDJ-1000 and draws on the displays in the jog wheels. The decks and the library are shown on two small monitors, on one screen or in a window.
 
-**This is a beta.** One person has used it on one DDJ-1000 and one Windows 11 computer. Please do not rely on it at a gig yet. No other controller has been used so far.
+**This is a beta.** One person has used it on one DDJ-1000 and one Windows 11 computer. Please do not rely on it at a gig yet. A DDJ-FLX10 is being tested, see [its notes](docs/ddj-flx10.md). No other controller has been used so far.
 
 ## Start
 
@@ -13,7 +13,7 @@ You need:
 - a USB stick with playlists exported from rekordbox
 - a screen for the decks: two small extra monitors (1024 × 600 fits best), one extra monitor, or just your main screen
 
-**With the installer:** run `UpgradeYourDeck-Setup.exe`. It puts an icon on the desktop, needs no administrator rights and installs updates over the old version. Settings, hot cues and the log are in `%LOCALAPPDATA%\Upgrade Your Deck` and stay there. The start window shows your setup in 3D and what is still missing, one thing at a time, and lets you choose the screens. It is drawn by WebView2, which is part of Windows 11 and of current Windows 10. Remove it in **Settings > Apps > Installed apps**.
+**With the installer** (new in 0.3.0, experimental, not released yet)**:** run `UpgradeYourDeck-Setup.exe`. It puts an icon on the desktop, needs no administrator rights and installs updates over the old version. Settings, hot cues and the log are in `%LOCALAPPDATA%\Upgrade Your Deck` and stay there. The start window shows your setup in 3D and what is still missing, one thing at a time, and lets you choose the screens. It is drawn by WebView2, which is part of Windows 11 and of current Windows 10. Remove it in **Settings > Apps > Installed apps**.
 
 **With the ZIP:**
 
@@ -74,7 +74,7 @@ Your rekordbox collection never changes. Exporting a track again replaces its ho
 - 4 Color FX. How they sound is estimated, not compared with rekordbox.
 - The curve of the EQ knobs between the two ends
 - The controls of the DDJ-1000 now come from a text file (`controllers\ddj-1000.txt`). With the same input, the player does the same as before, but this version has not been played on the controller yet.
-- Files for other controllers. See [how to write one](docs/other-controllers.md). None has been tried with a real device.
+- Files for other controllers. See [how to write one](docs/other-controllers.md). Only the one for the DDJ-FLX10 has been tried with a real device, as an early test.
 - The blinking of the loop and slip lamps
 - Saving hot cues to the stick (off by default, see above). On copies, the files of 177 tracks came out identical to those of rekordbox.
 - Playing for several hours without a break

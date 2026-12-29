@@ -60,7 +60,27 @@ public class Screens {
   public static string BuiltIn() { uint p, m; if (GetDisplayConfigBufferSizes(2, out p, out m) != 0) return ""; var pa = new byte[p * 72]; var ma = new byte[m * 64]; if (QueryDisplayConfig(2, ref p, pa, ref m, ma, IntPtr.Zero) != 0) return "";
     for (int i = 0; i < p; i++) { uint how = BitConverter.ToUInt32(pa, i * 72 + 36); if (how != 0x80000000 && how != 11 && how != 13 && how != 6) continue;      // internal, embedded DisplayPort, embedded UDI, LVDS
       var q = new byte[420]; q[0] = 2; BitConverter.GetBytes(420).CopyTo(q, 4); Array.Copy(pa, i * 72 + 20, q, 8, 12); if (DisplayConfigGetDeviceInfo(q) == 0) return System.Text.Encoding.Unicode.GetString(q, 164, 256).Split('\0')[0]; } return ""; }
+  // How do these screens get their picture? "direct" if exactly one of them comes over HDMI: then it is most likely the port of the laptop. Everything over USB-C reports DisplayPort, a hub as well as an adapter, so there is no answer for those
+  public static string Wire(List<string> ids) { int hdmi = 0; foreach (var x in Links()) if (x.Value == 5 && ids.Exists(delegate(string i) { return string.Equals(i, x.Key, StringComparison.OrdinalIgnoreCase); })) hdmi++; return hdmi == 1 ? "direct" : ""; }
+  // name and kind of the connection of every screen: 5 HDMI, 10 DisplayPort or USB-C, 15 wireless, 16 DisplayLink, 11 built in ...
+  public static List<KeyValuePair<string, uint>> Links() { var o = new List<KeyValuePair<string, uint>>(); uint p, m; if (GetDisplayConfigBufferSizes(2, out p, out m) != 0) return o; var pa = new byte[p * 72]; var ma = new byte[m * 64]; if (QueryDisplayConfig(2, ref p, pa, ref m, ma, IntPtr.Zero) != 0) return o;
+    for (int i = 0; i < p; i++) { var q = new byte[420]; q[0] = 2; BitConverter.GetBytes(420).CopyTo(q, 4); Array.Copy(pa, i * 72 + 20, q, 8, 12); if (DisplayConfigGetDeviceInfo(q) == 0) o.Add(new KeyValuePair<string, uint>(System.Text.Encoding.Unicode.GetString(q, 164, 256).Split('\0')[0], BitConverter.ToUInt32(pa, i * 72 + 36))); } return o; }
   // does Windows show the same picture on two screens? Then two connected screens share one picture source
   public static bool Mirrored() { uint p, m; if (GetDisplayConfigBufferSizes(2, out p, out m) != 0) return false; var pa = new byte[p * 72]; var ma = new byte[m * 64]; if (QueryDisplayConfig(2, ref p, pa, ref m, ma, IntPtr.Zero) != 0) return false;
     var seen = new HashSet<string>(); for (int i = 0; i < p; i++) if (!seen.Add(BitConverter.ToString(pa, i * 72, 12))) return true; return false; }
+  // ---- touch ----
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PDI { public uint turn; public IntPtr dev; public int type; public IntPtr mon; public uint cursor; public ushort fingers; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 520)] public string name; }
+  [StructLayout(LayoutKind.Sequential)] struct RID { public ushort page, use; public uint flags; public IntPtr h; }
+  [DllImport("user32.dll")] static extern bool GetPointerDevices(ref uint n, [In, Out] PDI[] p);
+  [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(RID[] d, uint n, uint size);
+  [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr h, uint what, byte[] o, ref uint size, uint head);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint GetRawInputDeviceInfoW(IntPtr h, uint what, System.Text.StringBuilder s, ref uint size);
+  // tell this window about every finger on any touch screen, also while another window is in front
+  public static bool HearTouch(IntPtr h, bool on) { return RegisterRawInputDevices(new[] { new RID { page = 0x0D, use = 0x04, flags = on ? 0x100u : 1u, h = on ? h : IntPtr.Zero } }, 1, (uint)Marshal.SizeOf(typeof(RID))); }
+  // from the message 0xFF: which device it was
+  public static IntPtr TouchDevice(IntPtr l) { uint head = (uint)(8 + 2 * IntPtr.Size), size = head; var b = new byte[head]; if (GetRawInputData(l, 0x10000005, b, ref size, head) != head || BitConverter.ToUInt32(b, 0) != 2) return IntPtr.Zero; return IntPtr.Size == 8 ? (IntPtr)BitConverter.ToInt64(b, 8) : (IntPtr)BitConverter.ToInt32(b, 8); }
+  public static string TouchName(IntPtr d) { uint n = 512; var s = new System.Text.StringBuilder((int)n); uint r = GetRawInputDeviceInfoW(d, 0x20000007, s, ref n); return r == 0 || r == uint.MaxValue ? "" : s.ToString(); }
+  // on which screen does Windows put the fingers of this device? null if it does not say. That can be the wrong screen when there are several
+  public static int[] TouchAt(IntPtr d) { uint n = 0; if (!GetPointerDevices(ref n, null) || n == 0) return null; var p = new PDI[n]; if (!GetPointerDevices(ref n, p)) return null;
+    var old = SetThreadDpiAwarenessContext((IntPtr)(-4)); try { for (int i = 0; i < n; i++) if (p[i].dev == d && p[i].mon != IntPtr.Zero) { var m = new MI(); m.cb = Marshal.SizeOf(m); if (GetMonitorInfoW(p[i].mon, ref m)) return new[] { m.m.L, m.m.T, m.m.R - m.m.L, m.m.B - m.m.T }; } } finally { SetThreadDpiAwarenessContext(old); } return null; }
 }
