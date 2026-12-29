@@ -11,8 +11,11 @@ foreach ($p in $player) {
   try { Invoke-RestMethod "$url/quit" -Method Post -Body '{}' -TimeoutSec 2 | Out-Null } catch {}
   Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("--app=$url/") -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
+function Wait-Gone($all) { foreach ($p in $all) { $x = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($x -and -not $x.WaitForExit(6000)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; $x.WaitForExit(3000) | Out-Null } } }
+# first the player, then the window: closing the window while a track plays would ask a question
+Wait-Gone $player
 foreach ($p in $window) { $x = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($x) { $x.CloseMainWindow() | Out-Null } }
-foreach ($p in $player + $window) { $x = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($x -and -not $x.WaitForExit(6000)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; $x.WaitForExit(3000) | Out-Null } }
+Wait-Gone $window
 # the browser part of the start window needs a moment longer and keeps its folder locked until then
 if ($window) { for ($t = 0; $t -lt 20 -and (Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('Upgrade Your Deck.exe') }); $t++) { Start-Sleep -Milliseconds 300 } }
 # the helper that keeps the deck windows in place ends by itself when the player is gone; do not leave it behind in a folder that is being removed

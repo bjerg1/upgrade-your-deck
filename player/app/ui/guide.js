@@ -8,7 +8,7 @@ const send = (what, more) => host ? host.postMessage({ do: what, ...more }) : co
 const ALL = { laptop: 1, stick: 1, controller: 1, left: 1, right: 1 }, ONLY = (...n) => Object.fromEntries(Object.keys(ALL).map(k => [k, n.includes(k) ? 1 : 'quiet']));
 const NAMES = d => d.names || 'DDJ-1000 or DDJ-FLX10';      // from the controller files, so a new controller shows up here by itself
 // a sign in front of every smaller button says what it does
-const ARROW = 'M5 12h14m-6-6 6 6-6 6', SIGN = { swap: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4', screens: 'M3 5h18v12H3zM9 21h6', pick: 'M3 5h18v12H3zM9 21h6', later: ARROW, keep: ARROW, hereRight: ARROW, stay: 'M6 6l12 12M18 6 6 18', stop: 'M7 7h10v10H7z', tell: 'M4 5h16v11h-8l-5 4v-4H4z', log: 'M6 3h12v18H6zM9.5 8h5M9.5 12h5M9.5 16h3', setup: 'M9 7V3m6 4V3M6 7h12v5a6 6 0 0 1-12 0zM12 18v3', 'way-adapters': 'M4 6h7v5H4zM13 6h7v5h-7zM7.5 11v8M16.5 11v8', 'way-direct': 'M4 7h16v6l-3 4H7l-3-4zM8 11h8', 'way-hub': 'M3 8h18v8H3zM7 12h2m3 0h0m3 0h2' };
+const ARROW = 'M5 12h14m-6-6 6 6-6 6', SIGN = { quit: 'M12 3v8M7 6a8 8 0 1 0 10 0', without: ARROW, noTap: 'M6 6l12 12M18 6 6 18', swap: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4', screens: 'M3 5h18v12H3zM9 21h6', pick: 'M3 5h18v12H3zM9 21h6', later: ARROW, keep: ARROW, hereRight: ARROW, stay: 'M6 6l12 12M18 6 6 18', stop: 'M7 7h10v10H7z', tell: 'M4 5h16v11h-8l-5 4v-4H4z', log: 'M6 3h12v18H6zM9.5 8h5M9.5 12h5M9.5 16h3', setup: 'M9 7V3m6 4V3M6 7h12v5a6 6 0 0 1-12 0zM12 18v3', 'way-adapters': 'M4 6h7v5H4zM13 6h7v5h-7zM7.5 11v8M16.5 11v8', 'way-direct': 'M4 7h16v6l-3 4H7l-3-4zM8 11h8', 'way-hub': 'M3 8h18v8H3zM7 12h2m3 0h0m3 0h2' };
 const S = {
   hello: { say: "Let's plug it all in.", more: 'Free and open source.', parts: { laptop: 1, stick: 0, controller: 0, left: 0, right: 0 }, view: 'all' },
   controller: { say: 'Plug in your controller.', more: d => NAMES(d) + ', with its USB cable.', parts: { laptop: 1, stick: 'quiet', controller: 'ghost', left: 'quiet', right: 'quiet' }, view: 'all' },
@@ -32,8 +32,15 @@ const S = {
   ready: { say: 'Ready.', more: '', act: [['Play', 'start'], ['Change screens', 'screens']], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' } },
   full: { say: d => d.saved === 'one' ? 'The decks fill the screen.' : 'The decks fill both screens.', more: d => d.here ? 'This window hides behind them. Open the laptop and it comes back.' : 'This window stays here. Quit brings everything back.', act: [['Got it', 'start']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'deck', right: 'deck' } },
   starting: { say: 'Here we go.', more: '', parts: ALL, view: 'screens', deck: { left: 'run', right: 'run' }, spin: 1 },
+  // the last steps, while the sound already runs: first touch, then the lid
+  tapLeft: { say: 'Tap the left screen.', more: 'With your finger, on the real one. Then you know touch works.', act: [['Nothing happens', 'noTap']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'Tap', right: 'R' } },
+  tapRight: { say: 'Now tap the right one.', more: 'The left one works.', act: [['Nothing happens', 'noTap']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'OK', right: 'Tap' } },
+  tapOne: { say: 'Tap your screen.', more: 'With your finger, on the real one. Then you know touch works.', act: [['Nothing happens', 'noTap']], parts: { ...ONLY('left', 'controller'), right: 'quiet' }, view: 'screens', deck: { left: 'Tap' } },
+  tapWrong: { say: 'Touch is on the wrong screen.', more: 'Windows mixed them up. It fixes that by asking you to tap each screen once.', act: [['Fix it', 'touchFix'], ['Leave it', 'without']], parts: ONLY('left', 'right', 'controller'), view: 'screens', deck: { left: 'R', right: 'L' } },
+  noTouch: { say: d => ({ left: 'No touch on the left.', right: 'No touch on the right.', one: 'One screen has no touch.' })[d.side] || 'No touch yet.', more: d => (d.side ? 'Check its USB cable, HDMI alone is only the picture.' : 'Check the USB cables, HDMI alone is only the picture.') + (d.laptop ? ' Leave the laptop open until it works.' : ''), act: [['Try again', 'tap'], ['Go on without', 'without']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', deck: { left: 'deck', right: 'deck' }, next: d => d.side === 'left' ? ['usbL'] : d.side === 'right' ? ['usbR'] : ['usbL', 'usbR'] },
+  canClose: { say: 'You can close the laptop now.', more: 'Everything keeps running. Open it again whenever you need this window.', act: [['Got it', 'closed']], parts: { ...ALL, stick: 1 }, view: 'all', film: 'close', deck: { left: 'run', right: 'run' }, spin: 1 },
   live: { say: "You're live.", more: '', act: [['Quit', 'quit'], ['Change screens', 'screens']], parts: ALL, view: 'live', deck: { left: 'run', right: 'run' }, spin: 1 },
-  silent: { say: 'No sound yet.', more: d => d.error || 'Pull the USB cable out, plug it back in and try again.', act: [['Try again', 'again'], ['Report it', 'tell']], parts: ONLY('controller'), view: 'controller' },
+  silent: { say: 'No sound yet.', more: d => (d.error ? d.error.replace(/\.?$/, '. ') : '') + 'It keeps trying by itself. No change? Pull the USB cable out and plug it back in.', act: [['Try again', 'again'], ['Report it', 'tell']], parts: ONLY('controller'), view: 'controller' },
   lost: { say: 'Controller lost.', more: 'Check the USB cable and the power switch. It connects again by itself.', act: [['Quit', 'quit']], parts: { ...ALL, controller: 'ghost' }, view: 'all', deck: { left: 'deck', right: 'deck' } },
   again: { say: "Controller's back.", more: 'Give it a moment, the sound returns by itself.', act: [], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' } },
   lostLeft: { say: 'Left screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, left: 'ghost' }, view: 'screens', deck: { right: 'run' }, spin: 1 },
@@ -66,8 +73,8 @@ const CHOICE = Object.keys(WAYS).filter(k => !MAC || k !== 'hub');      // on a 
 let tried = '', asked = ''; const way = () => S[cur]?.way || tried || (() => { try { return CHOICE.includes(localStorage.way) && localStorage.way; } catch { return ''; } })() || (WAYS[data.wire] ? data.wire : CHOICE[0]);
 // a cable is there with its screen, wanted without it, and not in the picture when nobody talks about screens
 function cables(id, upto) {
-  const s = S[id], p = s.parts, k = way(), all = WAYS[k].steps, state = {}; for (const [i, [, ...ids]] of all.entries()) for (const n of ids) { const how = p[n.endsWith('R') ? 'right' : 'left']; state[n] = s.next?.includes(n) ? 'next' : upto >= 0 ? i < upto ? 'in' : i === upto ? 'next' : 0 : how === 1 ? 'in' : how === 'ghost' ? 'next' : 0; }
-  if (k === 'hub' && (p.left === 1 || p.left === 'ghost') && !(upto >= 0)) state.upL = s.next?.includes('upL') ? 'next' : p.left === 1 || p.right === 1 ? 'in' : 'next'; sc.wires.set(k, state);
+  const s = S[id], p = s.parts, k = way(), all = WAYS[k].steps, state = {}, next = typeof s.next === 'function' ? s.next(data) : s.next || []; for (const [i, [, ...ids]] of all.entries()) for (const n of ids) { const how = p[n.endsWith('R') ? 'right' : 'left']; state[n] = next.includes(n) ? 'next' : upto >= 0 ? i < upto ? 'in' : i === upto ? 'next' : 0 : how === 1 ? 'in' : how === 'ghost' ? 'next' : 0; }
+  if (k === 'hub' && (p.left === 1 || p.left === 'ghost') && !(upto >= 0)) state.upL = next.includes('upL') ? 'next' : p.left === 1 || p.right === 1 ? 'in' : 'next'; sc.wires.set(k, state);
 }
 // one cable after the other, and the line on the left says the same
 let run = 0; async function wireFilm(id) {
@@ -77,12 +84,14 @@ let run = 0; async function wireFilm(id) {
 }
 
 // while the music plays the window goes dark. White again means: it needs you
-const NIGHT = new Set(['starting', 'live', 'again', 'lostLeft', 'lostRight', 'lostOne', 'newScreens', 'stop', 'old']);
-const FONT = (g, w = 680) => `${w} ${g}px ${getComputedStyle(document.documentElement).getPropertyValue('--font')}`; let seenExtra, sc, cur = '', data = { name: 'DDJ-1000', other: 'DDJ-400' }, turned = { left: 0, right: 0 };
+const NIGHT = new Set(['starting', 'live', 'again', 'lostLeft', 'lostRight', 'lostOne', 'newScreens', 'stop', 'old', 'tapLeft', 'tapRight', 'tapOne', 'tapWrong', 'noTouch', 'lid', 'canClose']);
+// the player runs, so it can be ended from every situation except these
+const NOQUIT = new Set(['stop', 'stopping', 'starting', 'hello']), acts = id => { const l = (typeof S[id].act === 'function' ? S[id].act(data) : S[id].act) || []; return data.on && !NOQUIT.has(id) && !l.some(x => x[1] === 'quit') ? [...l, ['Quit', 'quit']] : l; };
+const FONT = (g, w = 680) => `${w} ${g}px ${getComputedStyle(document.documentElement).getPropertyValue('--font')}`; let seen, sc, cur = '', data = { name: 'DDJ-1000', other: 'DDJ-400' }, turned = { left: 0, right: 0 };
 
 // ---- pictures on the displays ----
 const back = (x, c, col = '#0a0b0c') => { x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); };
-function letter(x, c, s) { back(x, c); x.fillStyle = '#ececec'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = FONT(s.length > 2 ? 190 : 430); x.fillText(s === 'both' ? 'L + R' : s, c.width / 2, c.height / 2 + 14); }
+function letter(x, c, s) { back(x, c); x.fillStyle = '#ececec'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = FONT(s === 'Tap' ? 330 : s.length > 2 ? 190 : 430); x.fillText(s === 'both' ? 'L + R' : s, c.width / 2, c.height / 2 + 14); }
 const HILL = Array.from({ length: 640 }, (_, i) => { const beat = i % 16, k = Math.exp(-beat / 3.2), sw = .5 + .5 * Math.sin(i / 23) * Math.sin(i / 71); return [k, Math.max(0, .75 - Math.abs(beat - 8) / 6) * sw, .25 + .5 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1) * sw]; });
 // The decks on the two screens are recordings of the player. To change them replace the files in decks: a film for playing, a picture for a Windows without films. LEFT is the time that remains when the film starts, for the wheels
 const LEFT = { left: 215.1, right: 227.6 }, DECK = {};
@@ -125,9 +134,9 @@ function laptop(what) {
 // ---- go to a situation ----
 let filmT; const wait = ms => new Promise(f => setTimeout(f, calm.matches ? 0 : ms));
 function show(id, more = {}) {
-  const s = S[id]; if (!s) return; if (id === cur && data.extra === seenExtra && !more.again) return; seenExtra = data.extra; const same = id === cur; const first = !cur; cur = id; clearTimeout(filmT); const f = v => nice(typeof v === 'function' ? v(data) : v || '');
-  const m = $('main'); m.classList.add('out'); setTimeout(() => { $('#say').textContent = f(s.say); $('#say').className = f(s.say).length > 23 ? 'long' : ''; $('#more').textContent = f(s.more); $('#do').replaceChildren(...((typeof s.act === 'function' ? s.act(data) : s.act) || []).map(([t, a], i) => { const b = document.createElement('button'); b.textContent = f(t); b.dataset.do = a; if (i && SIGN[a]) b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN[a]}"/></svg>`); return b; })); m.classList.remove('out'); }, NIGHT.has(id) !== dark && !first && !calm.matches ? 560 : first || calm.matches ? 0 : 170);
-  night(NIGHT.has(id), first); if (!same) stage(id, first);
+  const s = S[id]; if (!s) return; const all = [data.extra, data.on, data.error, data.side, data.laptop].join(); if (id === cur && all === seen && !more.again) return; seen = all; const same = id === cur; const first = !cur; cur = id; clearTimeout(filmT); const f = v => nice(typeof v === 'function' ? v(data) : v || '');
+  const m = $('main'); m.classList.add('out'); setTimeout(() => { $('#say').textContent = f(s.say); $('#say').className = f(s.say).length > 23 ? 'long' : ''; $('#more').textContent = f(s.more); $('#do').replaceChildren(...acts(id).map(([t, a], i) => { const b = document.createElement('button'); b.textContent = f(t); b.dataset.do = a; if (a === 'noTap') b.className = 'small'; if ((i || a === 'noTap') && SIGN[a]) b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN[a]}"/></svg>`); return b; })); m.classList.remove('out'); }, NIGHT.has(id) !== dark && !first && !calm.matches ? 560 : first || calm.matches ? 0 : 170);
+  night(NIGHT.has(id), first); if (!same) stage(id, first); else if (sc && s.view === 'wires' && s.film !== 'wires') cables(id);
 }
 let dark = false; function night(on, first) {
   if (on === dark) return; dark = on; document.documentElement.classList.toggle('night', on); sc?.mood(on, first ? 1 : 900); setTimeout(() => send('frame', { side: dark ? 'night' : 'day' }), first || calm.matches ? 0 : 400);
@@ -139,19 +148,20 @@ function stage(id, first) {
   sc.view(s.view, first ? 1 : 1300);
   if (p.controller === 1 || p.controller === 'quiet') sc.plug.go(1, 900, 'snap', had === 'ghost' || !had ? 620 : 0); else sc.plug.set(0);
   sc.lid.go(s.lid ?? -16, 900, 'inout'); laptop(s.lap); run++; $('#more').style.opacity = ''; if (s.film === 'wires') wireFilm(id); else cables(id); screen('left', s.deck?.left); screen('right', s.deck?.right); music(!!s.spin, s.spin ? 1600 : 900, 'inout');
-  if (s.film === 'lid') lidFilm(id);
+  if (s.film === 'lid') lidFilm(id); else if (s.film === 'close') closeFilm(id);
   document.querySelectorAll('#demo button').forEach(b => b.classList.toggle('is', b.dataset.id === id));
 }
 async function lidFilm(id) {      // what happens when the laptop is closed: the screens go dark
   if (calm.matches) return; await wait(1100); while (cur === id) { music(true, 700); await wait(1100); if (cur !== id) return; sc.lid.go(86, 1100, 'inout'); await wait(1000); if (cur !== id) return; sc.D.left.light.go(0, 200); sc.D.right.light.go(0, 200); music(false, 900, 'out'); await wait(1900); if (cur !== id) return; sc.lid.go(-16, 1100, 'inout'); await wait(700); if (cur !== id) return; sc.D.left.light.go(1, 400); sc.D.right.light.go(1, 400); await wait(1800); }
 }
+async function closeFilm(id) { if (calm.matches) return; await wait(1500); while (cur === id) { sc.lid.go(86, 1300, 'inout'); await wait(4200); if (cur !== id) return; sc.lid.go(-16, 1300, 'inout'); await wait(3200); } }      // the lid goes down and everything keeps running
 // the picture always shows how it should be. On a swap the two screens fly to the other side
 function swap() { if (calm.matches || !sc) return; sc.swap.set(1); sc.wake(); sc.swap.go(0, 1000, 'inout', 60); }
 function act(a) {
   if (a === 'setup') { asked = cur; return show('setup'); }
   if (a.startsWith('way-')) { tried = a.slice(4); try { localStorage.way = tried; } catch { } return show(cur.startsWith('mac') ? tried === 'direct' ? 'macDirect' : 'macAdapter' : asked || 'noScreen'); }
   if (a === 'swap') swap();
-  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
+  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'live', noTap: 'noTouch', tap: 'tapLeft', without: 'live', touchFix: 'tapLeft', closed: 'live', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'canClose', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
   send(a);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
@@ -167,6 +177,6 @@ $('#scene').addEventListener('pointermove', e => { const n = cur === 'assign' &&
 host?.addEventListener('message', e => { data = { ...data, ...e.data }; sc?.kind(data.name); if (data.version) $('#version').textContent = data.version.replace('-', ' '); if (data.show) show(data.show); });
 if (!host) $('#version').textContent = '0.3.0 beta';
 if (q.has('demo')) { const box = document.createElement('div'); box.id = 'demo'; for (const id in S) { const b = document.createElement('button'); b.dataset.id = id; b.textContent = id; b.onclick = () => show(id); box.append(b); } document.body.append(box); if (q.get('demo') === '0') box.remove(); }
-window.uyd = { show, S }; send('ready');      // the words are there at once, the scene follows
+window.uyd = { show, S, set: d => { data = { ...data, ...d }; show(cur); } }; send('ready');      // the words are there at once, the scene follows
 makeScene($('#scene'), data.name).then(x => { sc = window.uyd.scene = x; sc.jogs.paint = jog; sc.jogs.at = at; document.fonts.ready.then(() => sc.jogs.again()); sc.kind(data.name); if (dark) sc.mood(true, 1); if (cur) stage(cur, true); document.body.classList.add('on'); }, e => console.error('3D is not available', e));
 if (!host) { show(q.get('show') || 'hello'); if (!q.get('show')) { await wait(1500); show('controller'); } }
