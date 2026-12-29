@@ -64,7 +64,7 @@ Is 'settings and an own controller file are still there' ((Test-Path -LiteralPat
 Write-Host "`n  4. Remove it`n"
 Remove-Item -LiteralPath "$Dir\controllers\my-own.txt"
 Invoke-Item -LiteralPath "$Dir\Upgrade Your Deck.exe"; Start-Sleep -Seconds 3
-$un = (Get-ItemProperty $key).UninstallString.Trim('"'); Is 'uninstalls while the window is open, exit code 0' ((Start-Process $un -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru).ExitCode -eq 0)
+$un = (Get-ItemProperty $key).UninstallString.Trim('"'); Is 'uninstalls while the window is open, exit code 0' ((Start-Process $un -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$tmp\remove.log`"" -Wait -PassThru).ExitCode -eq 0)
 for ($t = 0; $t -lt 20 -and (Test-Path -LiteralPath $Dir); $t++) { Start-Sleep -Milliseconds 500 }
 Is 'program folder is gone' (-not (Test-Path -LiteralPath $Dir))
 Is 'icons are gone' (-not @($icons | Where-Object { Test-Path -LiteralPath $_ }))
@@ -76,6 +76,6 @@ Is 'a player from another folder still runs and answers' (Test-Other)
 if (-not $other.HasExited) { Stop-Process -Id $other.Id -Force; $other.WaitForExit(5000) | Out-Null }
 
 # only what this test made: the personal folder did not exist before
-Remove-Item -LiteralPath $data -Recurse -Force; Remove-Item -LiteralPath $tmp -Recurse -Force
+Remove-Item -LiteralPath $data -Recurse -Force; if ($script:bad) { Remove-Item -LiteralPath "$tmp\other", "$tmp\other-data" -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "  The logs are in $tmp" } else { Remove-Item -LiteralPath $tmp -Recurse -Force }
 Write-Host $(if ($script:bad) { "`n  $script:bad checks failed.`n" } else { "`n  All checks passed.`n" }) -ForegroundColor $(if ($script:bad) { 'Red' } else { 'Green' })
 exit [int][bool]$script:bad
