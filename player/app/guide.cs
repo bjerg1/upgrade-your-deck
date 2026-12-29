@@ -14,7 +14,7 @@ public class Guide {
   public string Version = "";      // of this program
   public bool First, LidOk, FullOk;      // remembered between starts
   public bool Pick, Change, NoStick, AskStop, Full, Failed; public string Busy = "", PickSide = "";
-  bool had, gone; double since = -1, hello = -1, quiet = -1, half = -1;
+  bool had, gone; double since = -1, hello = -1, quiet = -1, half = -1, back = -1;
   // Does the choice from last time still count? Every combination of screens has its own answer (same), like Windows does it itself.
   // Somebody who tried it on the laptop first and then connects screens is asked. Closing the laptop or a TV on top of two deck screens changes nothing.
   public static string Choice(string saved, bool gone, bool same, int extra) { return saved == "" || gone || !same && (saved == "laptop" && extra > 0 || saved == "one" && extra > 1) ? "" : saved; }
@@ -31,12 +31,13 @@ public class Guide {
       if (AskStop && f.Playing > 0) return "stop"; AskStop = false;
       if (f.Version != Version) return "old";
       if (Change) return Screens(f, now);
-      // the player opens the sound again by itself, but not the buttons and wheels
-      if (f.Sound && gone) return "again";
+      if (f.Sound) gone = false;
       if (f.Sound) return f.Lost == "left" ? "lostLeft" : f.Lost == "right" ? "lostRight" : f.Lost == "both" ? "lostOne" : f.New ? "newScreens" : "live";
       if (now - quiet < 7 && f.Error == "") return had ? "live" : "starting";
-      if (f.Controller == "" && had) gone = true;
-      return f.Controller == "" ? "lost" : "silent";
+      if (f.Controller == "") { gone = had; back = -1; return "lost"; }
+      // plugged in again: the player connects buttons, wheels and sound by itself, only the driver needs some seconds. Nothing to click unless that takes too long
+      if (gone) { if (back < 0) back = now; if (now - back < 15) return "again"; }
+      return "silent";
     }
     AskStop = false; if (f.Controller != "") since = -1;
     if (!f.Exe) return "broken";
@@ -52,7 +53,6 @@ public class Guide {
     if (f.Lid && !LidOk && !f.Here && f.Saved != "laptop") return "lid";
     return Full ? "full" : "ready";
   }
-  public void KeepGoing() { gone = false; }
   string Screens(Facts f, double now) {
     // a screen that was just plugged in answers over USB first, the picture takes a few seconds longer
     if (f.Touch <= f.Extra || f.Extra > 1 || f.Mirror) half = -1; else if (half < 0) half = now; bool dark = half >= 0 && now - half > 8;

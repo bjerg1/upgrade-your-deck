@@ -92,7 +92,7 @@ class Window : Form {
   int PlayingNow() { try { object v; var s = Status(700); return s != null && s.TryGetValue("playing", out v) ? Convert.ToInt32(v) : 0; } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } return facts.Playing; }
   Facts Look() {
     var f = new Facts(); try {
-      var s = Listening() ? Status(1500) : null; if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks); blocks = b;
+      var s = Listening() ? Status(1500) : null; if (s != null && s.ContainsKey("blocks")) { object v; f.On = true; long b = Convert.ToInt64(s["blocks"]); f.Sound = s.TryGetValue("ddj", out v) && true.Equals(v) && b > 0 && (blocks < 0 || b != blocks) && (!s.TryGetValue("sound", out v) || true.Equals(v)); blocks = b;
         if (s.TryGetValue("playing", out v)) f.Playing = Convert.ToInt32(v); if (s.TryGetValue("version", out v)) f.Version = v as string ?? ""; if (s.TryGetValue("error", out v)) f.Error = v as string ?? ""; }
     } catch (WebException) { } catch (IOException) { } catch (ArgumentException) { } if (!f.On) blocks = -1;
     foreach (Check c in Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true)) { bool stop = c.State == "stop"; switch (c.Id) {
@@ -164,7 +164,6 @@ class Window : Form {
     List<Place> extra = Extra(); switch (what) {
       case "start": if (now != "ready" && now != "full" && now != "failed") break; guide.Failed = false; if (!guide.FullOk && now != "full" && facts.Saved != "laptop") { guide.Full = true; break; } if (guide.Full) { guide.FullOk = true; guide.Full = false; Remember(); } Start(); break;
       case "again": Stop(true); break;
-      case "keep": guide.KeepGoing(); break;
       case "quit": facts.Playing = PlayingNow(); if (facts.Playing > 0) guide.AskStop = true; else Stop(false); break;
       case "stop": guide.AskStop = false; Stop(false); break;
       case "back": guide.AskStop = false; break;

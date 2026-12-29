@@ -34,8 +34,8 @@ const S = {
   starting: { say: 'Here we go.', more: '', parts: ALL, view: 'screens', deck: { left: 'run', right: 'run' }, spin: 1 },
   live: { say: "You're live.", more: '', act: [['Quit', 'quit'], ['Change screens', 'screens']], parts: ALL, view: 'live', deck: { left: 'run', right: 'run' }, spin: 1 },
   silent: { say: 'No sound yet.', more: d => d.error || 'Pull the USB cable out, plug it back in and try again.', act: [['Try again', 'again'], ['Report it', 'tell']], parts: ONLY('controller'), view: 'controller' },
-  lost: { say: 'Controller lost.', more: 'Check the USB cable and the power switch.', act: [['Quit', 'quit']], parts: { ...ALL, controller: 'ghost' }, view: 'all', deck: { left: 'deck', right: 'deck' } },
-  again: { say: "Controller's back.", more: 'Start again, so that every button works.', act: [['Start again', 'again'], ['Keep going', 'keep']], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' } },
+  lost: { say: 'Controller lost.', more: 'Check the USB cable and the power switch. It connects again by itself.', act: [['Quit', 'quit']], parts: { ...ALL, controller: 'ghost' }, view: 'all', deck: { left: 'deck', right: 'deck' } },
+  again: { say: "Controller's back.", more: 'Give it a moment, the sound returns by itself.', act: [], parts: ALL, view: 'all', deck: { left: 'deck', right: 'deck' } },
   lostLeft: { say: 'Left screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, left: 'ghost' }, view: 'screens', deck: { right: 'run' }, spin: 1 },
   lostRight: { say: 'Right screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, right: 'ghost' }, view: 'screens', deck: { left: 'run' }, spin: 1 },
   lostOne: { say: 'Screen lost.', more: 'Check its cables. The music keeps playing.', act: [['Change screens', 'screens']], parts: { ...ALL, left: 'ghost', right: 'quiet' }, view: 'screens', spin: 1 },
@@ -77,7 +77,7 @@ let run = 0; async function wireFilm(id) {
 }
 
 // while the music plays the window goes dark. White again means: it needs you
-const NIGHT = new Set(['starting', 'live', 'lostLeft', 'lostRight', 'lostOne', 'newScreens', 'stop', 'old']);
+const NIGHT = new Set(['starting', 'live', 'again', 'lostLeft', 'lostRight', 'lostOne', 'newScreens', 'stop', 'old']);
 const FONT = (g, w = 680) => `${w} ${g}px ${getComputedStyle(document.documentElement).getPropertyValue('--font')}`; let seenExtra, sc, cur = '', data = { name: 'DDJ-1000', other: 'DDJ-400' }, turned = { left: 0, right: 0 };
 
 // ---- pictures on the displays ----
@@ -151,7 +151,7 @@ function act(a) {
   if (a === 'setup') { asked = cur; return show('setup'); }
   if (a.startsWith('way-')) { tried = a.slice(4); try { localStorage.way = tried; } catch { } return show(cur.startsWith('mac') ? tried === 'direct' ? 'macDirect' : 'macAdapter' : asked || 'noScreen'); }
   if (a === 'swap') swap();
-  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting', keep: 'live' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
+  if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
   send(a);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
