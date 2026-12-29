@@ -1,6 +1,6 @@
 # Windows shows a warning. Why?
 
-The installer is **not signed yet**. A signature is a certificate that tells Windows who made a file. We plan to get a free one for open source projects. Until then Windows does not know the file and says so. That is what the warning is for, and it is right to ask.
+The program is **not signed yet**, neither the ZIP of beta 2 nor the installer that comes with 0.3.0. A signature is a certificate that tells Windows who made a file. We plan to get a free one for open source projects. Until then Windows does not know the file and says so. That is what the warning is for, and it is right to ask.
 
 ## What you may see
 
@@ -16,7 +16,7 @@ Do not install it. [Open an issue](../../../issues/new/choose) with the name of 
 ## How to check the file yourself
 
 - Download it only from the [releases page](../../../releases) of this project.
-- Each release lists the SHA-256 checksum. Compare it in PowerShell:
+- From 0.3.0 on, each release lists the SHA-256 checksum. Compare it in PowerShell:
 
   ```powershell
   Get-FileHash .\UpgradeYourDeck-Setup.exe

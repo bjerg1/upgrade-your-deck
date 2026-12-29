@@ -1,29 +1,54 @@
-name: Something does not work
-description: A bug in the player or in the bridge
+name: Something doesn't work
+description: A problem with the software
 labels: [bug]
 body:
-  - type: dropdown
-    id: part
+  - type: markdown
     attributes:
-      label: Which part?
-      options: [Player (without rekordbox), Bridge (with rekordbox)]
-    validations: { required: true }
+      value: |
+        Thanks for telling me. I read everything, but this is a hobby project and I can't promise a fix.
+
+        **Quick check first:** Is rekordbox closed? Was the stick exported from rekordbox? The [help in the README](https://github.com/fourfourdev/upgrade-your-deck#somethings-wrong) covers black or swapped screens.
   - type: textarea
     id: what
     attributes:
       label: What did you do, and what happened?
+      placeholder: I loaded a track on deck 2 and pressed play. The screen stayed on the old track.
+    validations: { required: true }
+  - type: dropdown
+    id: controller
+    attributes:
+      label: Your controller
+      options: [DDJ-1000, DDJ-FLX10 (early test), Another one]
     validations: { required: true }
   - type: input
     id: version
     attributes:
       label: Version
-      description: The name of the ZIP file, or the date of your download
-  - type: input
-    id: setup
+      description: The number of the release you downloaded. Built it yourself? It's in the file `player/VERSION`.
+      placeholder: beta 2
+    validations: { required: true }
+  - type: dropdown
+    id: windows
     attributes:
-      label: Controller and Windows version
+      label: Windows
+      options: [Windows 11, Windows 10]
+    validations: { required: true }
+  - type: input
+    id: screens
+    attributes:
+      label: Your screens
+      description: Only if it's about the screens. How many, and how are they connected?
+      placeholder: Two 7-inch screens on a USB-C hub
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      description: Not sure? Leave it as it is.
+      options: [The player (without rekordbox), The bridge (with rekordbox)]
+      default: 0
   - type: textarea
     id: log
     attributes:
       label: Log
-      description: Optional. Please check it first, it can contain track names and folder names.
+      description: |
+        Optional, but it helps a lot. With the ZIP, `player.log` is in the folder `data`. With the installer, type `%LOCALAPPDATA%\Upgrade Your Deck` into the address bar of a folder window. Then drag the file in here. Look at it first, this page is public and the log can contain track names and folder names.

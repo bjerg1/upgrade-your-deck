@@ -1,29 +1,35 @@
-name: Controller
-description: Ask for a controller or help to add one
+name: Add my controller
+description: Tell me which controller you have
 labels: [controller]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Right now it works with the DDJ-1000, and as an early test with the DDJ-FLX10. Each new model needs someone who has it at home. No dates, I don't want to promise one.
   - type: input
     id: model
     attributes:
-      label: Which model?
+      label: Which controller do you have?
+      placeholder: DDJ-GRV6
     validations: { required: true }
-  - type: dropdown
-    id: driver
-    attributes:
-      label: Does it need its own driver on Windows?
-      options: ["Yes", "No", "I do not know"]
-  - type: input
-    id: midi
-    attributes:
-      label: Link to the list of MIDI messages
-      description: Optional
   - type: dropdown
     id: help
     attributes:
       label: Can you help?
-      options: [I can test at home, I can write code, Both, Just asking]
+      options: [I can test at home, I can write code, Both, I just want to tell you]
     validations: { required: true }
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Does it need its own audio driver on Windows?
+      options: ["Yes", "No", "I don't know"]
+  - type: input
+    id: midi
+    attributes:
+      label: Link to the list of MIDI messages
+      description: Optional. Many manufacturers have one on their support page.
   - type: textarea
     id: more
     attributes:
       label: Anything else?
+      description: Already made a file with [the guide](https://github.com/fourfourdev/upgrade-your-deck/blob/main/docs/ADD-A-CONTROLLER.md)? Paste it here, unfinished is fine. Please only send what you found out yourself, no firmware and no drivers.
