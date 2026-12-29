@@ -87,7 +87,7 @@ static void answer(Sock s, std::shared_ptr<ServerHooks> h, const std::string& we
             Bytes b = slurp(upath(web + f));
             if (!b.empty()) {
                 std::string e = f.substr(f.rfind('.') + 1);
-                r = {200, e == "html" ? "text/html; charset=utf-8" : e == "css" ? "text/css; charset=utf-8" : e == "js" ? "text/javascript; charset=utf-8" : "application/octet-stream", std::string(b.begin(), b.end())};
+                r = {200, e == "html" ? "text/html; charset=utf-8" : e == "css" ? "text/css; charset=utf-8" : e == "js" ? "text/javascript; charset=utf-8" : e == "svg" ? "image/svg+xml" : e == "ico" ? "image/x-icon" : "application/octet-stream", std::string(b.begin(), b.end())};
             }
         }
     }

@@ -10,6 +10,7 @@ Copy-Item "$dir\Start.cmd", "$dir\Stop.cmd", "$dir\Setup.cmd", "$dir\Diagnose.cm
 Copy-Item "$dir\app\checks.cs", "$dir\app\screens.cs" "$tmp\app"
 foreach ($f in 'index.html', 'kern.js', 'live.js', 'ui.css') { Copy-Item "$dir\web\$f" "$tmp\web" }
 Copy-Item "$dir\docs\*.md" "$tmp\docs"
+Copy-Item "$dir\web\favicon.svg", "$dir\web\favicon.ico" "$tmp\web"      # the sign of the deck windows
 foreach ($f in 'ddj-1000.txt', 'ddj-flx10.txt', '_template.txt') { Copy-Item "$dir\controllers\$f" "$tmp\controllers" }
 Copy-Item "$dir\diagnose\steps.txt" "$tmp\diagnose"
 Copy-Item "$dir\third_party\miniaudio-LICENSE" "$tmp\licenses\miniaudio.txt"
