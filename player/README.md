@@ -31,7 +31,7 @@ The programs are not signed yet, so Windows may warn you on the first start. [Th
 
 - Are your screens mounted upside down? Turn them in the Windows display settings (Display orientation: Landscape (flipped)). Windows keeps the rotation separately for the open and the closed laptop. The player remembers it and turns the screens back when you close the laptop, and puts the deck windows back on their screens.
 - Set Windows to do nothing when you close the lid, for mains and for battery. Otherwise the laptop goes to sleep and the music stops.
-- Touch needs a USB cable from each screen to the computer, HDMI alone does not carry it.
+- Touch is optional, everything can be played from the controller. It needs a USB cable from each screen to the computer, HDMI alone does not carry it.
 
 ### Hot cues and your stick
 
