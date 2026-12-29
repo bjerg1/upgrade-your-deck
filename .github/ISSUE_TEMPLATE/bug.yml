@@ -24,8 +24,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: The number of the release you downloaded. Built it yourself? It's in the file `player/VERSION`.
-      placeholder: beta 2
+      description: It's at the top of the start window, and in the settings on the deck screens.
+      placeholder: 0.3.0 beta
     validations: { required: true }
   - type: dropdown
     id: windows
@@ -51,4 +51,4 @@ body:
     attributes:
       label: Log
       description: |
-        Optional, but it helps a lot. With the ZIP, `player.log` is in the folder `data`. With the installer, type `%LOCALAPPDATA%\Upgrade Your Deck` into the address bar of a folder window. Then drag the file in here. Look at it first, this page is public and the log can contain track names and folder names.
+        Optional, but it helps a lot. Type `%LOCALAPPDATA%\Upgrade Your Deck` into the address bar of a folder window. Then drag `player.log` in here. Look at it first, this page is public and the log can contain track names and folder names.

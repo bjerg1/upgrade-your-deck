@@ -13,7 +13,7 @@ You need:
 - a USB stick with playlists exported from rekordbox
 - a screen for the decks: two small extra monitors (1024 × 600 fits best), one extra monitor, or just your main screen
 
-**With the installer** (new in 0.3.0, experimental, not released yet)**:** run `UpgradeYourDeck-Setup.exe`. It puts an icon on the desktop, needs no administrator rights and installs updates over the old version. Settings, hot cues and the log are in `%LOCALAPPDATA%\Upgrade Your Deck` and stay there. The start window shows your setup in 3D and what is still missing, one thing at a time, and lets you choose the screens. It is drawn by WebView2, which is part of Windows 11 and of current Windows 10. Remove it in **Settings > Apps > Installed apps**.
+**With the installer** (new in 0.3.0, experimental)**:** run `UpgradeYourDeck-Setup.exe`. It puts an icon on the desktop, needs no administrator rights and installs updates over the old version. Settings, hot cues and the log are in `%LOCALAPPDATA%\Upgrade Your Deck` and stay there. The start window shows your setup in 3D and what is still missing, one thing at a time, and lets you choose the screens. It is drawn by WebView2, which is part of Windows 11 and of current Windows 10. Remove it in **Settings > Apps > Installed apps**.
 
 **With the ZIP:**
 

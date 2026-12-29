@@ -1,8 +1,9 @@
 # Builds the Windows installer from this repository, then installs, updates and removes it on a fresh computer.
+# A tag like v0.3.0-beta also publishes it, always marked as pre-release. The owner removes that mark by hand once it is tested.
 name: Windows
 on:
   push:
-    branches: [windows-installer]
+    branches: [main, windows-installer]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -36,3 +37,26 @@ jobs:
             player/dist/UpgradeYourDeck-Setup.exe
             player/dist/*.zip
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upgrade-your-deck-windows
+          path: out
+      - name: Publish as pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "v$(head -n1 player/VERSION | tr -d '\r')" = "$TAG" ] || { echo "The tag does not match player/VERSION"; exit 1; }
+          mapfile -t files < <(find out -type f \( -name '*.exe' -o -name '*.zip' \))
+          setup=$(find out -name UpgradeYourDeck-Setup.exe)
+          sed "s/{SHA256}/$(sha256sum "$setup" | cut -d' ' -f1)/" "docs/releases/$TAG.md" > notes.md
+          gh release create "$TAG" "${files[@]}" --verify-tag --prerelease --title "Upgrade Your Deck ${TAG#v}, experimental" --notes-file notes.md

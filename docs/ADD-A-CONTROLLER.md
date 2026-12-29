@@ -2,7 +2,7 @@
 
 The DDJ-1000 works today, the DDJ-FLX10 is an early test. The buttons, knobs and lamps of a controller are now described in a simple text file, so you can add your own model **without writing code**.
 
-> **New and untested.** Besides the DDJ-1000, only the DDJ-FLX10 has been tried so far. It is not part of beta 2, it comes with 0.3.0. Until then you have to [build the player yourself](../player/README.md).
+> **New and untested.** Besides the DDJ-1000, only the DDJ-FLX10 has been tried so far. You need 0.3.0 or newer for it.
 
 ## Can my controller work?
 

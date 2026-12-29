@@ -4,12 +4,15 @@
 
 **Two screens for your DDJ-1000. Plug in a USB stick and play, no rekordbox running.**
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-beta_2-FF4F00?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/latest)
+[![Download 0.3.0 beta, experimental](https://img.shields.io/badge/Download_0.3.0_beta-experimental-FF4F00?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.0-beta/UpgradeYourDeck-Setup.exe)
+[![Download beta 2, the older version](https://img.shields.io/badge/Beta_2-older-555555?style=for-the-badge)](https://github.com/fourfourdev/upgrade-your-deck/releases/tag/v0.2.0-beta)
 [![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Buy_me_a_coffee-Ko--fi-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/fourfourmusic)
 
-![Two screens, one for each deck: waveform, phase, time left and BPM](docs/img/preview.gif)
+![A DDJ-1000 with a screen above each deck, both waveforms are running](docs/img/setup.gif)
 
-Free and open source. Windows.
+<sub>3D rendering. The mount for the screens is still a prototype and not part of this download.</sub>
+
+Free and open source. Windows. DDJ-FLX10: early test.
 
 </div>
 
@@ -18,30 +21,27 @@ Free and open source. Windows.
 - **Start with what you have.** It also runs in a window on your laptop, so you can try it before you buy screens
 
 > [!IMPORTANT]
-> **This is a beta.** I built it for my own deck, and hardly anyone else has tested it yet. Play it at home first, not at a gig.
-
-> [!NOTE]
-> **The code here is newer than the download.** The next version, 0.3.0, brings a real installer, a start window that shows you what to plug in, a calmer tempo slider and a first test for the DDJ-FLX10. All of that is experimental and not fully tested on the controller yet. Want to try it now? [Build it yourself](player/README.md#build-it-yourself). Otherwise take the download, 0.3.0 will show up there.
+> **0.3.0 is experimental.** It brings an installer, a new start window and a first test for the DDJ-FLX10. This exact version has only been checked on computers, not on a real controller yet. Parts of it have run on my DDJ-1000. Play it at home, not at a gig.
+>
+> Rather have the version I've played with? Take [beta 2](https://github.com/fourfourdev/upgrade-your-deck/releases/tag/v0.2.0-beta). It's a ZIP file, only for the DDJ-1000: unpack it and start `Start.cmd`.
 
 ## Does it work with my controller?
 
 | | |
 |---|---|
 | **DDJ-1000** | Yes, as a beta |
-| **DDJ-FLX10** | Early test, only in the new code, not in the download yet. Stems, stretch and the second hot cue page are missing. Beat FX isn't fully tested yet |
+| **DDJ-FLX10** | Early test. Stems, stretch and the second hot cue page are missing. Beat FX isn't fully tested yet |
 | **Any other** | Not yet. [Help add yours](docs/ADD-A-CONTROLLER.md), you don't have to write code |
 | **Mac or Linux** | Not yet, Windows only |
 
 ## Get it running
 
-You need Windows 10 or 11, a DDJ-1000 with its audio driver (ASIO), Google Chrome to show the decks, and a USB stick **exported from rekordbox**.
+You need Windows 10 or 11, the audio driver (ASIO) of your controller, Google Chrome to show the decks, and a USB stick **exported from rekordbox**.
 
-1. **Download** the ZIP file from the [latest release](https://github.com/fourfourdev/upgrade-your-deck/releases/latest), right-click it and choose **Extract All**.
+1. **Download** [`UpgradeYourDeck-Setup.exe`](https://github.com/fourfourdev/upgrade-your-deck/releases/download/v0.3.0-beta/UpgradeYourDeck-Setup.exe) and run it. Windows warns you because the program is new and not signed yet: click **More info**, then **Run anyway**. [Why?](docs/WINDOWS-WARNING.md)
 2. **Close rekordbox.** Only one program can use the controller at a time.
-3. **Plug in** your DDJ-1000, the stick and your screens, if you have them.
-4. **Double-click `Start.cmd`** in the new folder. On the first start you choose which screen shows what. To quit, use `Stop.cmd`.
-
-Windows may warn you because the program is not signed yet. [This is why](docs/WINDOWS-WARNING.md).
+3. **Plug in** your controller, the stick and your screens, if you have them.
+4. **Open Upgrade Your Deck** on your desktop. It shows you what is still missing. Then click **Play**.
 
 Your stick is only read. Hot cues you set stay on your computer, unless you [choose to save them to the stick](player/README.md#hot-cues-and-your-stick).
 
@@ -61,6 +61,8 @@ The screens don't plug into your controller. They plug into a hub, and the hub p
 I use two 7-inch screens with 1024 × 600 and a hub with two HDMI ports. The hub has to support Windows MST, otherwise both screens show the same picture. I haven't tested charging, the controller or the stick through a hub.
 
 ## What you see
+
+![Two screens, one for each deck: waveform, phase, time left and BPM](docs/img/preview.gif)
 
 | Library | Four decks, two on each screen |
 |---|---|
@@ -107,7 +109,7 @@ Set both to "Extend desktop to this display" in the Windows display settings. If
 <details>
 <summary><b>Left and right are swapped, or a screen is upside down</b></summary>
 
-Run `Setup.cmd` and choose again which screen is left and which is right. Upside down? Turn it in the Windows display settings under "Display orientation".
+Click **Change screens** in the start window, then **Swap L and R**. Upside down? Click that screen in the picture and it turns.
 </details>
 
 <details>
