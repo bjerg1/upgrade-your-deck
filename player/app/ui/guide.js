@@ -54,10 +54,11 @@ const S = {
 };
 
 // ---- how the screens can be connected. Windows cannot tell a hub from an adapter, so the picture is only a suggestion until somebody chooses ----
+const ENDS = ' Some controller cables end in USB-C too.';      // which end a cable has at the laptop is not known, so nothing here promises a normal USB port
 const WAYS = {
-  hub: { name: 'A hub', is: 'Takes three ports on your laptop: USB-C for the hub, two USB for controller and stick.', steps: [['The hub into a USB-C port of your laptop.', 'upL'], ['HDMI from each screen to the hub.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power.", 'usbL', 'usbR']] },
-  adapters: { name: 'Two adapters', is: 'Takes four ports on your laptop: two USB-C for the adapters, two USB for controller and stick.', steps: [['Each adapter into its own USB-C port.', 'upL', 'upR'], ['HDMI from each screen to its adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power. No room on the adapter? Any USB port will do.", 'usbL', 'usbR']] },
-  direct: { name: 'HDMI and an adapter', is: 'Takes five ports on your laptop: HDMI, USB-C for the adapter, three USB for controller, stick and the power of one screen.', steps: [['The adapter into a USB-C port of your laptop.', 'upR'], ['HDMI from one screen into the laptop, from the other one into the adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB from both, that's the power.", 'usbL', 'usbR']] },
+  hub: { name: 'A hub', is: 'Three ports on your laptop: USB-C for the hub, one each for controller and stick.' + ENDS, steps: [['The hub into a USB-C port of your laptop.', 'upL'], ['HDMI from each screen to the hub.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power.", 'usbL', 'usbR']] },
+  adapters: { name: 'Two adapters', is: 'Four ports on your laptop: two USB-C for the adapters, one each for controller and stick.' + ENDS, steps: [['Each adapter into its own USB-C port.', 'upL', 'upR'], ['HDMI from each screen to its adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power. No room on the adapter? Any USB port will do.", 'usbL', 'usbR']] },
+  direct: { name: 'HDMI and an adapter', is: 'Five ports on your laptop: HDMI, USB-C for the adapter, one each for controller, stick and the power of one screen.' + ENDS, steps: [['The adapter into a USB-C port of your laptop.', 'upR'], ['HDMI from one screen into the laptop, from the other one into the adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB from both, that's the power.", 'usbL', 'usbR']] },
 };
 const nice = t => t.replaceAll("'", '\u2019').replaceAll('USB-C', 'USB-\u2060C');      // a real apostrophe, and no line break inside USB-C
 let tried = '', asked = ''; const way = () => S[cur]?.way || tried || (() => { try { return WAYS[localStorage.way] && localStorage.way; } catch { return ''; } })() || (WAYS[data.wire] ? data.wire : 'hub');
