@@ -29,6 +29,13 @@ public static class Checks {
       foreach (ManagementObject x in all) using (x) if (x["Present"] is bool && (bool)x["Present"]) o.Add((string)x["Name"]);
     return o;
   }
+  // How many touch screens are connected over USB? One that is built into the laptop does not count. A screen that only gets power, or has a cable without data, cannot be seen here
+  public static int TouchScreens(string use = "UP:000D_U:0004") {
+    var o = new HashSet<string>(); try { using (var q = new ManagementObjectSearcher("SELECT * FROM Win32_PnPEntity WHERE PNPClass = 'HIDClass' AND PNPDeviceID LIKE 'HID\\\\VID[_]%'")) using (var all = q.Get())
+      foreach (ManagementObject x in all) using (x) { var h = x["HardwareID"] as string[]; if (h == null || !Array.Exists(h, delegate(string s) { return s.EndsWith(use, StringComparison.OrdinalIgnoreCase); }) || !(x["Present"] is bool) || !(bool)x["Present"]) continue;
+        var a = new object[] { new[] { "DEVPKEY_Device_InLocalMachineContainer", "DEVPKEY_Device_Parent" }, null }; x.InvokeMethod("GetDeviceProperties", a); var p = a[1] as ManagementBaseObject[]; if (p == null || p.Length < 2) continue;
+        try { if (false.Equals(p[0]["Data"])) o.Add(Convert.ToString(p[1]["Data"])); } catch (ManagementException) { } }      // one screen can show up as several devices, all behind the same USB device. The serial number does not help: the usual 7-inch screens all say STM32
+    } catch (ManagementException) { } catch (COMException) { } catch (UnauthorizedAccessException) { } return o.Count; }
   // DDJ-1000 must not match a DDJ-1000SRT
   static bool Has(List<string> names, string midi) { foreach (string n in names) if (Regex.IsMatch(n, Regex.Escape(midi) + "(?![A-Za-z0-9])")) return true; return false; }
   public static string Names(List<Controller> known) { var l = new List<Controller>(known); l.Sort(delegate(Controller a, Controller b) { return string.CompareOrdinal(a.Name, b.Name); }); var s = new StringBuilder(); for (int i = 0; i < l.Count; i++) s.Append(i == 0 ? "" : i == l.Count - 1 ? " or " : ", ").Append(l[i].Name); return s.ToString(); }

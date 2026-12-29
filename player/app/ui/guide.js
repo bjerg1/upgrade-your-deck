@@ -8,7 +8,7 @@ const send = (what, more) => host ? host.postMessage({ do: what, ...more }) : co
 const ALL = { laptop: 1, stick: 1, controller: 1, left: 1, right: 1 }, ONLY = (...n) => Object.fromEntries(Object.keys(ALL).map(k => [k, n.includes(k) ? 1 : 'quiet']));
 const NAMES = d => d.names || 'DDJ-1000 or DDJ-FLX10';      // from the controller files, so a new controller shows up here by itself
 // a sign in front of every smaller button says what it does
-const ARROW = 'M5 12h14m-6-6 6 6-6 6', SIGN = { swap: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4', screens: 'M3 5h18v12H3zM9 21h6', pick: 'M3 5h18v12H3zM9 21h6', later: ARROW, keep: ARROW, hereRight: ARROW, stay: 'M6 6l12 12M18 6 6 18', stop: 'M7 7h10v10H7z', tell: 'M4 5h16v11h-8l-5 4v-4H4z', log: 'M6 3h12v18H6zM9.5 8h5M9.5 12h5M9.5 16h3' };
+const ARROW = 'M5 12h14m-6-6 6 6-6 6', SIGN = { swap: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4', screens: 'M3 5h18v12H3zM9 21h6', pick: 'M3 5h18v12H3zM9 21h6', later: ARROW, keep: ARROW, hereRight: ARROW, stay: 'M6 6l12 12M18 6 6 18', stop: 'M7 7h10v10H7z', tell: 'M4 5h16v11h-8l-5 4v-4H4z', log: 'M6 3h12v18H6zM9.5 8h5M9.5 12h5M9.5 16h3', setup: 'M9 7V3m6 4V3M6 7h12v5a6 6 0 0 1-12 0zM12 18v3', 'way-adapters': 'M4 6h7v5H4zM13 6h7v5h-7zM7.5 11v8M16.5 11v8', 'way-direct': 'M4 7h16v6l-3 4H7l-3-4zM8 11h8', 'way-hub': 'M3 8h18v8H3zM7 12h2m3 0h0m3 0h2' };
 const S = {
   hello: { say: "Let's plug it all in.", more: 'Free and open source.', parts: { laptop: 1, stick: 0, controller: 0, left: 0, right: 0 }, view: 'all' },
   controller: { say: 'Plug in your controller.', more: d => NAMES(d) + ', with its USB cable.', parts: { laptop: 1, stick: 'quiet', controller: 'ghost', left: 'quiet', right: 'quiet' }, view: 'all' },
@@ -16,8 +16,11 @@ const S = {
   foreign: { say: d => `Your ${d.other} isn't supported yet.`, more: d => 'Right now it works with the ' + NAMES(d) + '. Tell me which one you have.', act: [['Tell me', 'tell']], parts: { ...ONLY('laptop'), controller: 'quiet' }, view: 'all' },
   rekordbox: { say: 'Close rekordbox.', more: 'Only one app can use your controller at a time.', parts: ONLY('laptop'), view: 'laptop', lap: 'rekordbox' },
   driver: { say: 'One driver missing.', more: d => `Your ${d.name} needs it to play sound. Install it, then restart Windows.`, act: [['Get the driver', 'driver']], parts: ONLY('laptop'), view: 'laptop', lap: 'driver' },
-  noScreen: { say: 'Connect your screens.', more: 'HDMI for the picture, USB for power.', act: [['Use the laptop instead', 'laptop']], parts: { ...ALL, left: 'ghost', right: 'ghost', stick: 'quiet' }, view: 'screens' },
-  oneScreen: { say: 'One screen. Got a second?', more: 'One is enough, it can show both sides.', act: [['Use just this one', 'one']], parts: { ...ALL, right: 'ghost', stick: 'quiet' }, view: 'screens', deck: { left: 'both' } },
+  noScreen: { say: 'Connect your screens.', more: () => WAYS[way()].steps[0][0], act: [['Use the laptop instead', 'laptop'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', film: 'wires' },
+  noPicture: { say: 'Power, but no picture.', more: 'Check the HDMI cables. Still dark? Try another USB-C port, not every one can send a picture.', act: [['Use the laptop instead', 'laptop'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', next: ['hdmiL', 'hdmiR', 'upL', 'upR'] },
+  setup: { say: 'Which one is yours?', more: () => WAYS[way()].is, act: () => [way(), ...Object.keys(WAYS).filter(k => k !== way())].map(k => [WAYS[k].name, 'way-' + k]), parts: { ...ALL, stick: 'quiet' }, view: 'wires' },
+  oneScreen: { say: 'One screen. Got a second?', more: 'One is enough, it can show both sides.', act: [['Use just this one', 'one']], parts: { ...ALL, right: 'ghost', stick: 'quiet' }, view: 'wires', deck: { left: 'both' } },
+  onePicture: { say: 'One picture is missing.', more: 'The second screen has power. Check its HDMI cable. Some hubs can only do one picture.', act: [['Use just this one', 'one'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', deck: { left: 'both' }, next: ['hdmiR'] },
   assign: { say: 'Is L on the left?', more: 'Look at your real screens. Upside down? Click it here and it turns.', act: d => [['Looks right', 'ok'], ['Swap L and R', 'swap'], ...(d.extra > 2 ? [['Other screens', 'pick']] : [])], parts: { ...ONLY('controller', 'left', 'right') }, view: 'screens', deck: { left: 'L', right: 'R' } },
   pickLeft: { say: 'Click your left screen.', more: 'The real one. Move the mouse over to it and click.', act: [['Back', 'unpick']], parts: { ...ONLY('left', 'controller') }, view: 'screens', deck: { left: 'here' } },
   pickRight: { say: 'Now the right one.', more: 'Move the mouse over to it and click.', act: [['Back', 'unpick']], parts: { ...ONLY('left', 'right', 'controller') }, view: 'screens', deck: { left: 'L', right: 'here' } },
@@ -44,11 +47,31 @@ const S = {
   broken: { say: "Something's missing.", more: 'A file of the program is gone. Install it again, your settings stay.', act: [['Download', 'download']], parts: ONLY('laptop'), view: 'laptop' },
   chrome: { say: 'Chrome is missing.', more: 'It shows the decks on your screens.', act: [['Get Chrome', 'chrome']], parts: ONLY('laptop'), view: 'laptop', lap: 'chrome' },
   // only on a Mac, for the version to come. What each model can do is in Apple's technical data, nothing of this was tried on a real Mac yet
-  macOne: { say: 'Your Mac runs one screen.', more: d => `That's all a ${d.mac || 'MacBook Air M2'} can do. One is enough, it can show both sides.`, act: [['Use just this one', 'one']], parts: { ...ALL, right: 'quiet', stick: 'quiet' }, view: 'screens', deck: { left: 'both' } },
-  macLid: { say: 'Close the lid for two screens.', more: d => `A ${d.mac || 'MacBook Air M3'} needs that, plus power, a mouse and a keyboard.`, act: [['Use one screen', 'one']], parts: { ...ALL, right: 'ghost', stick: 'quiet' }, view: 'all', deck: { left: 'both' } },
-  macAdapter: { say: 'One adapter per screen.', more: 'USB-C to HDMI, each in its own port. If your Mac has HDMI, one screen goes straight in there.', act: [['Use the laptop instead', 'laptop']], parts: { ...ALL, left: 'ghost', right: 'ghost', stick: 'quiet' }, view: 'screens' },
-  macHub: { say: 'Both show the same.', more: 'Hubs with two HDMI ports often do that on a Mac. Use one adapter per screen.', act: [['Use it like this', 'one']], parts: ONLY('left', 'right'), view: 'screens', deck: { left: 'L', right: 'L' } },
+  macOne: { say: 'Your Mac runs one screen.', more: d => `That's all a ${d.mac || 'MacBook Air M2'} can do. One is enough, it can show both sides.`, act: [['Use just this one', 'one']], parts: { ...ALL, right: 'quiet', stick: 'quiet' }, view: 'wires', way: 'adapters', deck: { left: 'both' } },
+  macLid: { say: 'Close the lid for two screens.', more: d => `A ${d.mac || 'MacBook Air M3'} needs that, plus power, a mouse and a keyboard.`, act: [['Use one screen', 'one']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'adapters', lid: 86, deck: { left: 'L', right: 'R' } },
+  macAdapter: { say: 'One adapter per screen.', more: 'USB-C to HDMI, each in its own port. If your Mac has HDMI, one screen goes straight in there.', act: [['Use the laptop instead', 'laptop']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'adapters', film: 'wires' },
+  macHub: { say: 'Both show the same.', more: 'Hubs with two HDMI ports often do that on a Mac. Use one adapter per screen.', act: [['Use it like this', 'one']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'hub', next: ['upL'], deck: { left: 'L', right: 'L' } },
 };
+
+// ---- how the screens can be connected. Windows cannot tell a hub from an adapter, so the picture is only a suggestion until somebody chooses ----
+const WAYS = {
+  hub: { name: 'A hub', is: 'Takes three ports on your laptop: USB-C for the hub, two USB for controller and stick.', steps: [['The hub into a USB-C port of your laptop.', 'upL'], ['HDMI from each screen to the hub.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power.", 'usbL', 'usbR']] },
+  adapters: { name: 'Two adapters', is: 'Takes four ports on your laptop: two USB-C for the adapters, two USB for controller and stick.', steps: [['Each adapter into its own USB-C port.', 'upL', 'upR'], ['HDMI from each screen to its adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power. No room on the adapter? Any USB port will do.", 'usbL', 'usbR']] },
+  direct: { name: 'HDMI and an adapter', is: 'Takes five ports on your laptop: HDMI, USB-C for the adapter, three USB for controller, stick and the power of one screen.', steps: [['The adapter into a USB-C port of your laptop.', 'upR'], ['HDMI from one screen into the laptop, from the other one into the adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB from both, that's the power.", 'usbL', 'usbR']] },
+};
+const nice = t => t.replaceAll("'", '\u2019').replaceAll('USB-C', 'USB-\u2060C');      // a real apostrophe, and no line break inside USB-C
+let tried = '', asked = ''; const way = () => S[cur]?.way || tried || (() => { try { return WAYS[localStorage.way] && localStorage.way; } catch { return ''; } })() || (WAYS[data.wire] ? data.wire : 'hub');
+// a cable is there with its screen, wanted without it, and not in the picture when nobody talks about screens
+function cables(id, upto) {
+  const s = S[id], p = s.parts, k = way(), all = WAYS[k].steps, state = {}; for (const [i, [, ...ids]] of all.entries()) for (const n of ids) { const how = p[n.endsWith('R') ? 'right' : 'left']; state[n] = s.next?.includes(n) ? 'next' : upto >= 0 ? i < upto ? 'in' : i === upto ? 'next' : 0 : how === 1 ? 'in' : how === 'ghost' ? 'next' : 0; }
+  if (k === 'hub' && (p.left === 1 || p.left === 'ghost') && !(upto >= 0)) state.upL = s.next?.includes('upL') ? 'next' : p.left === 1 || p.right === 1 ? 'in' : 'next'; sc.wires.set(k, state);
+}
+// one cable after the other, and the line on the left says the same
+let run = 0; async function wireFilm(id) {
+  const me = ++run, steps = WAYS[way()].steps, on = () => cur === id && run === me; if (calm.matches) { $('#more').textContent = nice(steps.map(s => s[0]).join(' ')); cables(id); return; }
+  for (let first = true; on(); first = false) for (const [i, [text]] of steps.entries()) {
+    cables(id, i); const m = $('#more'); if (!first || i) { m.style.opacity = 0; await wait(180); if (!on()) return; m.textContent = nice(text); m.style.opacity = ''; } await wait(i === steps.length - 1 ? 4600 : 3200); if (!on()) return; }
+}
 
 // while the music plays the window goes dark. White again means: it needs you
 const NIGHT = new Set(['starting', 'live', 'lostLeft', 'lostRight', 'lostOne', 'newScreens', 'stop', 'old']);
@@ -99,7 +122,7 @@ function laptop(what) {
 // ---- go to a situation ----
 let filmT; const wait = ms => new Promise(f => setTimeout(f, calm.matches ? 0 : ms));
 function show(id, more = {}) {
-  const s = S[id]; if (!s) return; if (id === cur && data.extra === seenExtra && !more.again) return; seenExtra = data.extra; const same = id === cur; const first = !cur; cur = id; clearTimeout(filmT); const f = v => (typeof v === 'function' ? v(data) : v || '').replaceAll("'", '\u2019');
+  const s = S[id]; if (!s) return; if (id === cur && data.extra === seenExtra && !more.again) return; seenExtra = data.extra; const same = id === cur; const first = !cur; cur = id; clearTimeout(filmT); const f = v => nice(typeof v === 'function' ? v(data) : v || '');
   const m = $('main'); m.classList.add('out'); setTimeout(() => { $('#say').textContent = f(s.say); $('#say').className = f(s.say).length > 23 ? 'long' : ''; $('#more').textContent = f(s.more); $('#do').replaceChildren(...((typeof s.act === 'function' ? s.act(data) : s.act) || []).map(([t, a], i) => { const b = document.createElement('button'); b.textContent = f(t); b.dataset.do = a; if (i && SIGN[a]) b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN[a]}"/></svg>`); return b; })); m.classList.remove('out'); }, NIGHT.has(id) !== dark && !first && !calm.matches ? 560 : first || calm.matches ? 0 : 170);
   night(NIGHT.has(id), first); if (!same) stage(id, first);
 }
@@ -112,7 +135,7 @@ function stage(id, first) {
   if (!sc) return; const s = S[id], p = s.parts, had = sc.P.controller.how; for (const n in p) sc.P[n].show(p[n]);
   sc.view(s.view, first ? 1 : 1300);
   if (p.controller === 1 || p.controller === 'quiet') sc.plug.go(1, 900, 'snap', had === 'ghost' || !had ? 620 : 0); else sc.plug.set(0);
-  sc.lid.go(-16, 900, 'inout'); laptop(s.lap); screen('left', s.deck?.left); screen('right', s.deck?.right); music(!!s.spin, s.spin ? 1600 : 900, 'inout');
+  sc.lid.go(s.lid ?? -16, 900, 'inout'); laptop(s.lap); run++; $('#more').style.opacity = ''; if (s.film === 'wires') wireFilm(id); else cables(id); screen('left', s.deck?.left); screen('right', s.deck?.right); music(!!s.spin, s.spin ? 1600 : 900, 'inout');
   if (s.film === 'lid') lidFilm(id);
   document.querySelectorAll('#demo button').forEach(b => b.classList.toggle('is', b.dataset.id === id));
 }
@@ -122,6 +145,8 @@ async function lidFilm(id) {      // what happens when the laptop is closed: the
 // the picture always shows how it should be. On a swap the two screens fly to the other side
 function swap() { if (calm.matches || !sc) return; sc.swap.set(1); sc.wake(); sc.swap.go(0, 1000, 'inout', 60); }
 function act(a) {
+  if (a === 'setup') { asked = cur; return show('setup'); }
+  if (a.startsWith('way-')) { tried = a.slice(4); try { localStorage.way = tried; } catch { } return show(asked || 'noScreen'); }
   if (a === 'swap') swap();
   if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting', keep: 'live' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
   send(a);
@@ -129,6 +154,8 @@ function act(a) {
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) act(b.dataset.do); });
 // the frame around a button is only for people who use the keyboard
 document.addEventListener('keydown', e => e.key === 'Tab' && document.documentElement.classList.add('keys'), true); document.addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true);
+// "Which one is yours?": the picture shows the one under the mouse
+for (const e of ['pointerover', 'focusin']) document.addEventListener(e, x => { const b = x.target.closest?.('[data-do^=way-]'); if (cur !== 'setup' || !b || tried === b.dataset.do.slice(4)) return; tried = b.dataset.do.slice(4); $('#more').textContent = nice(WAYS[tried].is); if (sc) cables('setup'); });
 document.addEventListener('contextmenu', e => host && e.preventDefault());
 $('#scene').addEventListener('click', e => { if (cur !== 'assign') return; const n = sc.at(e); if (n !== 'left' && n !== 'right') return; turned[n]++; screen(n, S.assign.deck[n]); send('turn', { side: n }); });
 $('#scene').addEventListener('pointermove', e => { const n = cur === 'assign' && sc?.at(e); e.target.style.cursor = n === 'left' || n === 'right' ? 'pointer' : ''; });

@@ -98,7 +98,7 @@ class Window : Form {
     foreach (Check c in Checks.Run(dir, data, Path.Combine(dir, "player.exe"), "", false, true)) { bool stop = c.State == "stop"; switch (c.Id) {
         case "app": f.Exe &= !stop; break; case "rekordbox": f.Rekordbox = stop; break; case "controller": if (stop) f.Other = c.Name; else f.Controller = c.Name; break;
         case "driver": f.Driver = !stop; if (c.Link != null) driver = c.Link; break; case "chrome": f.Chrome = !stop; break; case "stick": f.Stick = c.State == "ok" ? "ok" : Checks.AnyStick() ? "empty" : ""; break; case "lid": f.Lid = true; break; } }
-    f.Mirror = Screens.Mirrored();
+    f.Mirror = Screens.Mirrored(); if (!f.On && f.Controller != "" && Extra().Count < 2) f.Touch = Checks.TouchScreens();
     Pretend(f);
     return f;
   }
@@ -108,7 +108,7 @@ class Window : Form {
   void LookAtScreens(Facts f) {
     List<int[]> at = Screens.All(); List<string> ids = Screens.Ids(); if (at.Count != ids.Count || at.Count == 0) return; string own = Screens.BuiltIn(); int work = Guide.Work(at, own == "" ? -1 : ids.FindIndex(delegate(string x) { return string.Equals(x, own, StringComparison.OrdinalIgnoreCase); }));
     var l = new List<Place>(); for (int i = 0; i < at.Count; i++) l.Add(new Place { Id = ids[i], At = at[i], Mine = i == work });
-    all = l; f.Extra = Extra().Count; f.Here = work < 0; choices.Look(ids, f.Extra); f.Saved = choices.Kind; f.Lost = choices.Lost; f.New = choices.New; Pretend(f);
+    all = l; f.Extra = Extra().Count; f.Here = work < 0; choices.Look(ids, f.Extra); f.Saved = choices.Kind; f.Lost = choices.Lost; f.New = choices.New; f.Wire = Screens.Wire(Extra().ConvertAll(delegate(Place x) { return x.Id; })); Pretend(f);
   }
   List<Place> Extra() { return all.FindAll(delegate(Place x) { return !x.Mine; }); }
   static bool Has(List<Place> l, string id) { return l.Exists(delegate(Place x) { return x.Id == id; }); }
@@ -120,7 +120,7 @@ class Window : Form {
       else if (!hidden) TopMost = true; else if (now == "lost" || now == "silent" || now == "again" || !facts.On) { hidden = false; WindowState = FormWindowState.Normal; TopMost = true; }
     } else {
       if (wasHere) { TopMost = false; if (hidden) WindowState = FormWindowState.Normal; hidden = false; }
-      Place p = all.Find(delegate(Place x) { return x.Mine; }); if (p != null && WindowState == FormWindowState.Normal && (wasHere || now == "assign" || now == "pickLeft" || now == "pickRight" || now == "oneScreen") && Under() != p) {
+      Place p = all.Find(delegate(Place x) { return x.Mine; }); if (p != null && WindowState == FormWindowState.Normal && (wasHere || now == "assign" || now == "pickLeft" || now == "pickRight" || now == "oneScreen" || now == "onePicture") && Under() != p) {
         int w = (int)Math.Min(Width, p.At[2] * .94), h = (int)Math.Min(Height, p.At[3] * .9); Screens.Place(Handle, new[] { p.At[0] + (p.At[2] - w) / 2, p.At[1] + (p.At[3] - h) / 2, w, h }, false); }
     } wasHere = here;
   }
@@ -128,14 +128,14 @@ class Window : Form {
   // ---- show it ----
   void Step() {
     if (!page || facts == null || closing) return; LookAtScreens(facts); now = guide.Next(facts, clock.Elapsed.TotalSeconds); if (guide.First && now != "hello") { guide.First = false; Remember(); }
-    Settle(facts.Here); Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "names", names ?? (names = Checks.Names(Checks.Known(dir))) }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved }, { "here", facts.Here } });
+    Settle(facts.Here); Signs(now); string t = json.Serialize(new Dictionary<string, object> { { "show", now }, { "version", guide.Version }, { "name", facts.Controller }, { "names", names ?? (names = Checks.Names(Checks.Known(dir))) }, { "other", facts.Other }, { "error", facts.Error }, { "extra", facts.Extra }, { "saved", facts.Saved }, { "here", facts.Here }, { "wire", facts.Wire } });
     if (t != shown) { shown = t; view.CoreWebView2.PostWebMessageAsJson(t); }
   }
   // letters on the real screens while they are being chosen
   void Signs(string at) {
     var want = new Dictionary<string, string>(); List<Place> extra = Extra();
     if (at == "assign" && extra.Count > 1) { if (!Has(extra, pair[0]) || !Has(extra, pair[1]) || pair[0] == pair[1]) Guess(extra); want[pair[0]] = "L"; want[pair[1]] = "R"; }
-    else if (at == "oneScreen" && extra.Count > 0) want[extra[0].Id] = "L + R"; else if (at == "pickLeft") foreach (Place x in extra) want[x.Id] = "Left?"; else if (at == "pickRight") foreach (Place x in extra) want[x.Id] = x.Id == pair[0] ? "L" : "Right?";
+    else if ((at == "oneScreen" || at == "onePicture") && extra.Count > 0) want[extra[0].Id] = "L + R"; else if (at == "pickLeft") foreach (Place x in extra) want[x.Id] = "Left?"; else if (at == "pickRight") foreach (Place x in extra) want[x.Id] = x.Id == pair[0] ? "L" : "Right?";
     foreach (Sign s in signs.ToArray()) if (!want.ContainsKey(s.Id)) { signs.Remove(s); s.Dispose(); }
     foreach (var w in want) {
       string id = w.Key; Sign s = signs.Find(delegate(Sign x) { return x.Id == id; }); Place p = all.Find(delegate(Place x) { return x.Id == id; });
@@ -177,7 +177,7 @@ class Window : Form {
       case "turn": if (now == "assign") { string id = pair[side == "right" ? 1 : 0]; int t = Screens.Turn(id); if (t >= 0) Screens.SetTurn(id, (t + 2) % 4); } break;
       case "pick": guide.Pick = true; guide.PickSide = "left"; break;
       case "unpick": guide.Pick = false; pair[0] = pair[1] = ""; break;
-      case "one": if (now == "oneScreen" && extra.Count > 0) { Save(null, null, null, extra[0].Id); } break;
+      case "one": if ((now == "oneScreen" || now == "onePicture") && extra.Count > 0) { Save(null, null, null, extra[0].Id); } break;
       case "laptop": foreach (Place x in all) if (x.Mine) { Save(null, null, null, x.Id); break; } break;
       case "extend": Go(Path.Combine(Environment.SystemDirectory, "DisplaySwitch.exe"), "/extend"); break;
       case "later": if (now == "lid") { guide.LidOk = true; Remember(); } else guide.NoStick = true; break;

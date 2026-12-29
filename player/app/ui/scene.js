@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/loaders/GLTFLoader.js';
 import { mergeGeometries } from './lib/utils/BufferGeometryUtils.js';
+import wires from './wires.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);      // Blender (z up) to three (y up)
 const FLOOR = -55, LAP = V(0, 460, FLOOR), LAPS = 1.12;
@@ -80,7 +81,7 @@ export async function makeScene(canvas, name) {
     }
   }
   const PRE = new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: .5, polygonOffsetUnits: 1 }), all = (get, ...n) => n.map(get), xyz = (n, s = 1) => n.getWorldPosition(new THREE.Vector3()).multiplyScalar(s);
-  const stickIn = LAP.clone().add(xyz(lap('buchse_Laptop_USBA_links'), LAPS)), port = LAP.clone().add(xyz(lap('buchse_Laptop_USBC_rechts'), LAPS));      // the sockets, as they are in the models
+  const PORTS = Object.fromEntries(['USBA_links', 'USBA_rechts', 'USBC_rechts', 'USBC_1', 'USBC_2', 'HDMI'].map(n => ['Laptop_' + n, LAP.clone().add(xyz(lap('buchse_Laptop_' + n), LAPS))])), stickIn = PORTS.Laptop_USBA_links, port = PORTS.Laptop_USBA_rechts;      // the sockets, as they are in the models
   // the displays in the jog wheels: one canvas per side for every controller that has them, drawn by guide.js. The wheels themselves stand still, they have no motor
   const J = {}; for (const n of ['left', 'right']) { const c = document.createElement('canvas'); c.width = c.height = 512; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = r.capabilities.getMaxAnisotropy(); J[n] = { c, x: c.getContext('2d'), t }; }
   const Controller = get => { const more = { back: xyz(get('buchse_Controller_USB_B')), at: all(get, 'screenL', 'screenR').map(o => xyz(o)) }; const p = Object.assign(new Part(all(get, 'controller', 'jogL', 'jogR'), new THREE.Vector3(0, 90, 460), [0, 180, 920, 580, 52]), more); for (const m of p.mats) { const n = /BILD_Jog_links/.test(m.name) ? 'left' : /BILD_Jog_rechts/.test(m.name) ? 'right' : ''; if (n) { m.emissiveMap = J[n].t; m.emissiveIntensity = 1.2; m.envMapIntensity = .25; m.needsUpdate = true; } } return p; };
@@ -114,10 +115,12 @@ export async function makeScene(canvas, name) {
   function cable() {
     const c = P.controller, k = plug.v, off = 1 - k; const vis = c.solid.v > .4; tube.visible = head.visible = tail.visible = vis; if (!vis || (k === lastPlug && c.in.v === lastIn)) return; lastPlug = k; lastIn = c.in.v;
     tail.position.copy(c.back).add(c.g.position); head.position.copy(port).add(new THREE.Vector3(off * 150, Math.sin(Math.min(1, off * 1.4) * Math.PI) * 18 - Math.min(1, off * 3) * 4, off * 60)); head.rotation.y = -off * .9;
-    const e = new THREE.Vector3(33.6 * LAPS, 0, 0).applyEuler(head.rotation).add(head.position), e2 = new THREE.Vector3(84, 0, 0).applyEuler(head.rotation).add(head.position), a = tail.position.clone(); a.z -= 37.6; const y = FLOOR + 3, z = a.z - 60;
-    const curve = new THREE.CatmullRomCurve3([a, a.clone().add(new THREE.Vector3(2, -4, -20)), new THREE.Vector3(a.x + 34, y, z), new THREE.Vector3(70, y, z - 16), new THREE.Vector3(232, y, z - 60), new THREE.Vector3(290 + off * 40, y, (z + port.z) / 2 - 20), e2.setY(Math.max(y, e2.y - 4)), e], false, 'centripetal');
+    const e = new THREE.Vector3(33.6 * LAPS, 0, 0).applyEuler(head.rotation).add(head.position), e2 = new THREE.Vector3(84, 0, 0).applyEuler(head.rotation).add(head.position), a = tail.position.clone(); a.z -= 37.6; const y = FLOOR + 3, z = a.z - 24;
+    const curve = new THREE.CatmullRomCurve3([a, a.clone().add(new THREE.Vector3(2, -4, -20)), new THREE.Vector3(a.x + 34, y, z), new THREE.Vector3(80, y, z + 6), new THREE.Vector3(262, y, z), new THREE.Vector3(338, y, z - 90), new THREE.Vector3(330 + off * 30, y, (z + port.z) / 2 - 40), e2.setY(Math.max(y, e2.y - 4)), e], false, 'centripetal');
     tube.geometry.dispose(); tube.geometry = new THREE.TubeGeometry(curve, 110, 2.3, 10);
   }
+
+  const wired = wires({ THREE, mergeGeometries, Part, Val, P, first, socket: n => PORTS[n].clone(), floor: FLOOR, wanted: WANTED, wake });
 
   // ---- displays: canvases on the laptop and on the two screens ----
   function display(n, w, h) {
@@ -137,7 +140,7 @@ export async function makeScene(canvas, name) {
 
   // ---- camera: a few places it travels between ----
   const VIEWS = {      // where the camera is, what it looks at, lens. The picture is shifted to the right, so the text on the left stays free
-    all: [[-230, 1400, 1760], [30, 10, -105], 24], laptop: [[-190, 760, 900], [10, 90, -400], 27.5], screens: [[-80, 1030, 1430], [0, 98, 0], 25.6], controller: [[-300, 1190, 1500], [60, 60, 40], 26.5], stick: [[-330, 720, 300], [-110, 50, -390], 25], live: [[-150, 1090, 1660], [10, 40, -45], 23.5] };
+    all: [[-230, 1400, 1760], [30, 10, -105], 24], laptop: [[-190, 760, 900], [10, 90, -400], 27.5], screens: [[-80, 1030, 1430], [0, 98, 0], 25.6], controller: [[-300, 1190, 1500], [60, 60, 40], 26.5], stick: [[-330, 720, 300], [-110, 50, -390], 25], live: [[-150, 1090, 1660], [10, 40, -45], 23.5], wires: [[-160, 1500, 1130], [16, 0, -196], 23.4] };
   const C = {}; for (const [i, a] of ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'f'].entries()) C[a] = new Val([...VIEWS.all[0], ...VIEWS.all[1], VIEWS.all[2]][i]);
   const mouse = { x: 0, y: 0, sx: 0, sy: 0 }; addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - .5; mouse.y = e.clientY / innerHeight - .5; wake(); });
   function view(name, ms = 1300) { const v = VIEWS[name], a = [...v[0], ...v[1], v[2]]; ['px', 'py', 'pz', 'tx', 'ty', 'tz', 'f'].forEach((k, i) => C[k].go(a[i], ms, 'inout')); }
@@ -153,7 +156,7 @@ export async function makeScene(canvas, name) {
     requestAnimationFrame(loop); now = t; const live = parts.some(p => p.line.v > .01) || spin.v > .001 || Object.keys(paint).length || Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > .002; if (!busy && !live && !vals.size) return; if (!vals.size && !busy && t - last < 30) return;
     const dt = Math.min(60, t - last); const moved = busy || vals.size || Math.abs(mouse.x - mouse.sx) + Math.abs(mouse.y - mouse.sy) > .002; slow(t - last); last = t; busy = false;
     mouse.sx += (mouse.x - mouse.sx) * .06; mouse.sy += (mouse.y - mouse.sy) * .06;
-    sun.shadow.needsUpdate = [...vals].some(v => v.casts) || !frames; for (const v of vals) v.step(); for (const p of parts) p.step(); { const k = swap.v, up = Math.sin(k * Math.PI) * 110; for (const [n, d] of [['left', 1], ['right', -1]]) { P[n].g.position.x += GAP() * k * d; P[n].g.position.y += up; P[n].g.position.z += up * .8 * d; P[n].contact.position.x = P.controller.at[d > 0 ? 0 : 1].x + GAP() * k * d; if (k) P[n].contact.material.opacity *= 1 - up / 130; } } lid.rotation.x = -THREE.MathUtils.degToRad(lidV.v); played += dt / 1000 * spin.v; cable();
+    sun.shadow.needsUpdate = [...vals].some(v => v.casts) || !frames; for (const v of vals) v.step(); for (const p of parts) p.step(); { const k = swap.v, up = Math.sin(k * Math.PI) * 110; for (const [n, d] of [['left', 1], ['right', -1]]) { P[n].g.position.x += GAP() * k * d; P[n].g.position.y += up; P[n].g.position.z += up * .8 * d; P[n].contact.position.x = P.controller.at[d > 0 ? 0 : 1].x + GAP() * k * d; if (k) P[n].contact.material.opacity *= 1 - up / 130; } } lid.rotation.x = -THREE.MathUtils.degToRad(lidV.v); played += dt / 1000 * spin.v; cable(); wired.step();
     turnOf = 1 - turnOf; for (const [n, f] of Object.entries(paint)) if (n !== ['left', 'right'][turnOf]) { f(D[n].x, D[n].c, t); D[n].t.needsUpdate = true; }
     // a new picture for the graphics card costs time. So the wheels take turns, each one gets every fourth frame
     if (jogs.paint && frames % 2) { const side = frames % 4 === 1 ? 'left' : 'right', j = J[side]; const at = jogs.at(side); if (j.at !== at) { j.at = at; jogs.paint(j.x, j.c, side, at); j.t.needsUpdate = true; } } if (jogs.paint && (J.left.at !== jogs.at('left') || J.right.at !== jogs.at('right'))) wake(); for (const d of Object.values(D)) d.m.emissiveIntensity = 1.15 * d.light.v;
@@ -168,5 +171,5 @@ export async function makeScene(canvas, name) {
   }
   await r.compileAsync(scene, cam); requestAnimationFrame(loop);
   function blob(w, h, soft) { const c = document.createElement('canvas'), k = 256 / Math.max(w, h); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d'); x.filter = `blur(${soft * k}px)`; x.fillStyle = '#000'; const p = soft * 2.9 * k; x.fillRect(p, p, c.width - 2 * p, c.height - 2 * p); return new THREE.CanvasTexture(c); }
-  return { P, D, swap, view, kind, mood, plug, lid: lidV, spin, jogs, played: () => played, paint, at, wake, calm, info: () => ({ frames, ratio: r.getPixelRatio(), tris: r.info.render.triangles, vals: vals.size }), THREE, cam, size };
+  return { P, D, swap, view, kind, mood, plug, lid: lidV, spin, jogs, wires: wired, played: () => played, paint, at, wake, calm, info: () => ({ frames, ratio: r.getPixelRatio(), tris: r.info.render.triangles, vals: vals.size }), THREE, cam, size };
 }

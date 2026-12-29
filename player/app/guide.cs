@@ -5,6 +5,8 @@ public class Facts {
   public bool Exe = true, Rekordbox, Driver = true, Chrome = true, Mirror, Lid, Here, New;      // Lid: closing the laptop puts it to sleep. Here: the laptop is closed and this window is on one of the deck screens. New: there are screens nobody has chosen for yet
   public string Controller = "", Other = "", Stick = "";      // Stick: "ok", "empty" (nothing exported) or "" (none)
   public int Extra = 2;      // screens besides the one people work on
+  public int Touch;      // screens whose touch answers over USB. More of them than pictures: the HDMI cable or the port is the problem
+  public string Wire = "";      // "direct" if one of the screens seems to hang on the HDMI port of the laptop. A hub and an adapter look the same to Windows
   public string Saved = "";      // the choice that counts for these screens: "two", "one", "laptop" or "" if it has to be asked
   public bool On, Sound; public int Playing; public string Version = "", Error = "", Lost = "";      // the running player. Lost: "left", "right" or "both" (one screen for both sides)
 }
@@ -12,7 +14,7 @@ public class Guide {
   public string Version = "";      // of this program
   public bool First, LidOk, FullOk;      // remembered between starts
   public bool Pick, Change, NoStick, AskStop, Full, Failed; public string Busy = "", PickSide = "";
-  bool had, gone; double since = -1, hello = -1, quiet = -1;
+  bool had, gone; double since = -1, hello = -1, quiet = -1, half = -1;
   // Does the choice from last time still count? Every combination of screens has its own answer (same), like Windows does it itself.
   // Somebody who tried it on the laptop first and then connects screens is asked. Closing the laptop or a TV on top of two deck screens changes nothing.
   public static string Choice(string saved, bool gone, bool same, int extra) { return saved == "" || gone || !same && (saved == "laptop" && extra > 0 || saved == "one" && extra > 1) ? "" : saved; }
@@ -28,7 +30,7 @@ public class Guide {
       Failed = false; since = -1;
       if (AskStop && f.Playing > 0) return "stop"; AskStop = false;
       if (f.Version != Version) return "old";
-      if (Change) return Screens(f);
+      if (Change) return Screens(f, now);
       // the player opens the sound again by itself, but not the buttons and wheels
       if (f.Sound && gone) return "again";
       if (f.Sound) return f.Lost == "left" ? "lostLeft" : f.Lost == "right" ? "lostRight" : f.Lost == "both" ? "lostOne" : f.New ? "newScreens" : "live";
@@ -44,17 +46,19 @@ public class Guide {
     if (!f.Driver) return "driver";
     if (!f.Chrome) return "chrome";
     if (Failed) return "failed";
-    if (Change || f.Saved == "") return Screens(f);
+    if (Change || f.Saved == "") return Screens(f, now);
     if (f.Stick == "" && !NoStick) return "stick";
     if (f.Stick == "empty" && !NoStick) return "empty";
     if (f.Lid && !LidOk && !f.Here && f.Saved != "laptop") return "lid";
     return Full ? "full" : "ready";
   }
   public void KeepGoing() { gone = false; }
-  string Screens(Facts f) {
+  string Screens(Facts f, double now) {
+    // a screen that was just plugged in answers over USB first, the picture takes a few seconds longer
+    if (f.Touch <= f.Extra || f.Extra > 1 || f.Mirror) half = -1; else if (half < 0) half = now; bool dark = half >= 0 && now - half > 8;
     if (f.Mirror) return "mirror";
-    if (f.Extra == 0) { Pick = false; return "noScreen"; }
-    if (f.Extra == 1) { Pick = false; return "oneScreen"; }
+    if (f.Extra == 0) { Pick = false; return dark ? "noPicture" : "noScreen"; }
+    if (f.Extra == 1) { Pick = false; return dark ? "onePicture" : "oneScreen"; }
     if (f.Here) { Pick = false; return "assignHere"; }
     return Pick ? PickSide == "right" ? "pickRight" : "pickLeft" : "assign";
   }
