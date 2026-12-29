@@ -6,6 +6,7 @@ import { mergeGeometries } from './lib/utils/BufferGeometryUtils.js';
 import wires from './wires.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);      // Blender (z up) to three (y up)
+export const MAC = (new URLSearchParams(location.search).get('os') || navigator.platform).toLowerCase().startsWith('mac');      // ?os=mac shows it on any computer
 const FLOOR = -55, LAP = V(0, 460, FLOOR), LAPS = 1.12;
 export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const ease = { out: t => 1 - Math.pow(1 - t, 4), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, snap: t => { const c = 1.35; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, lin: t => t };
@@ -42,7 +43,8 @@ export async function makeScene(canvas, name) {
   const loader = new GLTFLoader(), load = async n => { const g = (await loader.loadAsync(`./models/${n}.glb`)).scene; g.updateMatrixWorld(true); return n => g.getObjectByName('E_' + n); };
   // a controller is in the picture as soon as models has a file with its name. Without one the DDJ-1000 stands in
   const file = n => load(n.toLowerCase()); name ||= 'DDJ-1000';
-  const [lap, usb, wire, ddj] = await Promise.all([...['laptop', 'stick', 'cable'].map(load), file(name).catch(() => file(name = 'DDJ-1000'))]);
+  // on a Mac a Mac stands on the table, everywhere else the grey laptop that belongs to nobody. Both have the same size and the same names inside
+  const [lap, usb, wire, ddj] = await Promise.all([MAC ? load('laptop-mac').catch(() => load('laptop')) : load('laptop'), ...['stick', 'cable'].map(load), file(name).catch(() => file(name = 'DDJ-1000'))]);
 
   const GHOST = num('ghost-strength'), MISSING = num('missing-strength'), QUIET = new THREE.Color(look('ghost')), WANTED = new THREE.Color(look('missing')), CONTACT = num('shadow-contact');
   // ---- one part: solid, a ghost (missing, with an outline) or quiet (there, but not the topic now) ----

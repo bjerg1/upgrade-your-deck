@@ -13,7 +13,7 @@ if (-not $iscc) { Write-Host '  Inno Setup is missing. Get it from https://jrsof
 $stage = "$Out\ddj1000-player-$version"
 Set-Content -LiteralPath "$stage\installed.txt" 'This copy was installed. Settings, hot cues and the log are in %LOCALAPPDATA%\Upgrade Your Deck' -Encoding ascii
 # the page of the start window and WebView2, which draws it
-Copy-Item "$dir\app\ui" "$stage\app\ui" -Recurse
+Copy-Item "$dir\app\ui" "$stage\app\ui" -Recurse; Remove-Item "$stage\app\ui\models\laptop-mac.glb"      # only a Mac shows the Mac
 Copy-Item "$dir\third_party\webview2\*.dll" $stage
 Copy-Item "$dir\third_party\webview2\LICENSE.txt" "$stage\licenses\webview2.txt"; Copy-Item "$dir\app\ui\lib\three-LICENSE.txt" "$stage\licenses\three.txt"; Copy-Item "$dir\app\ui\fonts\OFL.txt" "$stage\licenses\mona-sans.txt"
 $info = "$Out\version.cs"

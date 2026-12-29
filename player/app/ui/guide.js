@@ -1,6 +1,6 @@
 // Decides what the start window says and shows. One thing at a time: a sentence, at most one line below it, one button, and the scene shows the same thing.
 // In the program the state comes from launcher.cs. With ?demo in a browser it can be clicked through without any hardware.
-import { makeScene, calm } from './scene.js';
+import { makeScene, calm, MAC } from './scene.js';
 const $ = s => document.querySelector(s), q = new URLSearchParams(location.search), host = window.chrome?.webview;
 const send = (what, more) => host ? host.postMessage({ do: what, ...more }) : console.log('do', what, more || '');
 
@@ -18,7 +18,7 @@ const S = {
   driver: { say: 'One driver missing.', more: d => `Your ${d.name} needs it to play sound. Install it, then restart Windows.`, act: [['Get the driver', 'driver']], parts: ONLY('laptop'), view: 'laptop', lap: 'driver' },
   noScreen: { say: 'Connect your screens.', more: () => WAYS[way()].steps[0][0], act: [['Use the laptop instead', 'laptop'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', film: 'wires' },
   noPicture: { say: 'Power, but no picture.', more: 'Check the HDMI cables. Still dark? Try another USB-C port, not every one can send a picture.', act: [['Use the laptop instead', 'laptop'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', next: ['hdmiL', 'hdmiR', 'upL', 'upR'] },
-  setup: { say: 'Which one is yours?', more: () => WAYS[way()].is, act: () => [way(), ...Object.keys(WAYS).filter(k => k !== way())].map(k => [WAYS[k].name, 'way-' + k]), parts: { ...ALL, stick: 'quiet' }, view: 'wires' },
+  setup: { say: 'Which one is yours?', more: () => WAYS[way()].is, act: () => [way(), ...CHOICE.filter(k => k !== way())].map(k => [WAYS[k].name, 'way-' + k]), parts: { ...ALL, stick: 'quiet' }, view: 'wires' },
   oneScreen: { say: 'One screen. Got a second?', more: 'One is enough, it can show both sides.', act: [['Use just this one', 'one']], parts: { ...ALL, right: 'ghost', stick: 'quiet' }, view: 'wires', deck: { left: 'both' } },
   onePicture: { say: 'One picture is missing.', more: 'The second screen has power. Check its HDMI cable. Some hubs can only do one picture.', act: [['Use just this one', 'one'], ['Different setup?', 'setup']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', deck: { left: 'both' }, next: ['hdmiR'] },
   assign: { say: 'Is L on the left?', more: 'Look at your real screens. Upside down? Click it here and it turns.', act: d => [['Looks right', 'ok'], ['Swap L and R', 'swap'], ...(d.extra > 2 ? [['Other screens', 'pick']] : [])], parts: { ...ONLY('controller', 'left', 'right') }, view: 'screens', deck: { left: 'L', right: 'R' } },
@@ -49,19 +49,21 @@ const S = {
   // only on a Mac, for the version to come. What each model can do is in Apple's technical data, nothing of this was tried on a real Mac yet
   macOne: { say: 'Your Mac runs one screen.', more: d => `That's all a ${d.mac || 'MacBook Air M2'} can do. One is enough, it can show both sides.`, act: [['Use just this one', 'one']], parts: { ...ALL, right: 'quiet', stick: 'quiet' }, view: 'wires', way: 'adapters', deck: { left: 'both' } },
   macLid: { say: 'Close the lid for two screens.', more: d => `A ${d.mac || 'MacBook Air M3'} needs that, plus power, a mouse and a keyboard.`, act: [['Use one screen', 'one']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'adapters', lid: 86, deck: { left: 'L', right: 'R' } },
-  macAdapter: { say: 'One adapter per screen.', more: 'USB-C to HDMI, each in its own port. If your Mac has HDMI, one screen goes straight in there.', act: [['Use the laptop instead', 'laptop']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'adapters', film: 'wires' },
+  macAdapter: { say: 'One adapter per screen.', more: 'USB-C to HDMI, each in its own port.', act: [['Use the laptop instead', 'laptop'], ['Your Mac has HDMI?', 'way-direct']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'adapters', film: 'wires' },
+  macDirect: { say: 'HDMI plus one adapter.', more: () => WAYS.direct.steps[0][0], act: [['Use the laptop instead', 'laptop'], ['No HDMI?', 'way-adapters']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'direct', film: 'wires' },
   macHub: { say: 'Both show the same.', more: 'Hubs with two HDMI ports often do that on a Mac. Use one adapter per screen.', act: [['Use it like this', 'one']], parts: { ...ALL, stick: 'quiet' }, view: 'wires', way: 'hub', next: ['upL'], deck: { left: 'L', right: 'L' } },
 };
 
 // ---- how the screens can be connected. Windows cannot tell a hub from an adapter, so the picture is only a suggestion until somebody chooses ----
-const ENDS = ' Some controller cables end in USB-C too.';      // which end a cable has at the laptop is not known, so nothing here promises a normal USB port
+const ENDS = MAC ? ' No normal USB port? Then controller and stick need an adapter.' : ' Some controller cables end in USB-C too.';      // which end a cable has at the laptop is not known, so nothing here promises a normal USB port
 const WAYS = {
   hub: { name: 'A hub', is: 'Three ports on your laptop: USB-C for the hub, one each for controller and stick.' + ENDS, steps: [['The hub into a USB-C port of your laptop.', 'upL'], ['HDMI from each screen to the hub.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power.", 'usbL', 'usbR']] },
   adapters: { name: 'Two adapters', is: 'Four ports on your laptop: two USB-C for the adapters, one each for controller and stick.' + ENDS, steps: [['Each adapter into its own USB-C port.', 'upL', 'upR'], ['HDMI from each screen to its adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB too, that's the power. No room on the adapter? Any USB port will do.", 'usbL', 'usbR']] },
   direct: { name: 'HDMI and an adapter', is: 'Five ports on your laptop: HDMI, USB-C for the adapter, one each for controller, stick and the power of one screen.' + ENDS, steps: [['The adapter into a USB-C port of your laptop.', 'upR'], ['HDMI from one screen into the laptop, from the other one into the adapter.', 'hdmiL', 'hdmiR'], ["Micro-USB from both, that's the power.", 'usbL', 'usbR']] },
 };
 const nice = t => t.replaceAll("'", '\u2019').replaceAll('USB-C', 'USB-\u2060C');      // a real apostrophe, and no line break inside USB-C
-let tried = '', asked = ''; const way = () => S[cur]?.way || tried || (() => { try { return WAYS[localStorage.way] && localStorage.way; } catch { return ''; } })() || (WAYS[data.wire] ? data.wire : 'hub');
+const CHOICE = Object.keys(WAYS).filter(k => !MAC || k !== 'hub');      // on a Mac a hub with two HDMI ports shows the same picture twice, so it is not offered there
+let tried = '', asked = ''; const way = () => S[cur]?.way || tried || (() => { try { return CHOICE.includes(localStorage.way) && localStorage.way; } catch { return ''; } })() || (WAYS[data.wire] ? data.wire : CHOICE[0]);
 // a cable is there with its screen, wanted without it, and not in the picture when nobody talks about screens
 function cables(id, upto) {
   const s = S[id], p = s.parts, k = way(), all = WAYS[k].steps, state = {}; for (const [i, [, ...ids]] of all.entries()) for (const n of ids) { const how = p[n.endsWith('R') ? 'right' : 'left']; state[n] = s.next?.includes(n) ? 'next' : upto >= 0 ? i < upto ? 'in' : i === upto ? 'next' : 0 : how === 1 ? 'in' : how === 'ghost' ? 'next' : 0; }
@@ -147,7 +149,7 @@ async function lidFilm(id) {      // what happens when the laptop is closed: the
 function swap() { if (calm.matches || !sc) return; sc.swap.set(1); sc.wake(); sc.swap.go(0, 1000, 'inout', 60); }
 function act(a) {
   if (a === 'setup') { asked = cur; return show('setup'); }
-  if (a.startsWith('way-')) { tried = a.slice(4); try { localStorage.way = tried; } catch { } return show(asked || 'noScreen'); }
+  if (a.startsWith('way-')) { tried = a.slice(4); try { localStorage.way = tried; } catch { } return show(cur.startsWith('mac') ? tried === 'direct' ? 'macDirect' : 'macAdapter' : asked || 'noScreen'); }
   if (a === 'swap') swap();
   if (!host && q.has('demo')) { const next = { ok: 'stick', later: 'ready', start: cur === 'ready' ? 'full' : 'starting', quit: 'stop', stop: 'ready', back: 'live', screens: 'assign', one: 'stick', laptop: 'stick', extend: 'assign', lid: 'ready', pick: 'pickLeft', unpick: 'assign', hereLeft: 'stick', hereRight: 'stick', decks: 'live', stay: 'live', again: 'starting', keep: 'live' }[a]; if (next) show(next); if (next === 'starting') setTimeout(() => cur === 'starting' && show('live'), 2600); }
   send(a);
