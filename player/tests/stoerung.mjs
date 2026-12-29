@@ -1,6 +1,6 @@
 // Prüft Störungen im laufenden Betrieb ohne DDJ: Controller und Stick ab und an, kaputte Daten, fremde Anfragen, Klicks während eines Umbaus.
 // Aufruf: node stoerung.mjs STICK_A STICK_B ARBEITSORDNER [TEIL ...], Sticks aus make_stick.py   Teile: controller library klicks restzeit backspin stick hotcues kaputt server
-// Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen, geschrieben wird höchstens auf Kopien. STICK_K = Stick mit kaputten Zeichen. Mit WEB und PLAYER prüft man einen anderen Stand.
+// Die beiden Sticks dürfen dieselben Track-Nummern und Pfade haben. Sie werden nur gelesen, geschrieben wird höchstens auf Kopien. STICK_K = Stick mit kaputten Zeichen. Mit WEB und PLAYER prüft man einen anderen Stand. PORT_SHIFT verschiebt die Ports, damit zwei Prüfungen nebeneinander laufen.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, truncateSync, readdirSync, rmSync, symlinkSync, existsSync, readFileSync, cpSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -12,7 +12,7 @@ let bad = 0; const check = (ok, t, x = '') => { console.log(`  ${ok ? 'ok    ' :
 const until = async (f, ms = 6000) => { const t0 = Date.now(); for (;;) { let v; try { v = await f(); } catch { v = null; } if (v) return v; if (Date.now() - t0 > ms) return v; await wait(30); } };
 
 class Rig {      // ein Player mit eigenem Ordner, eigenem Port und auf Wunsch Chrome
-  constructor(name, port) { this.port = port; this.U = `http://127.0.0.1:${port}`; this.dir = join(TMP, name); rmSync(this.dir, { recursive: true, force: true }); mkdirSync(join(this.dir, 'daten'), { recursive: true }); this.stick = join(this.dir, 'stick'); }
+  constructor(name, port) { this.port = port += +process.env.PORT_SHIFT || 0; this.U = `http://127.0.0.1:${port}`; this.dir = join(TMP, name); rmSync(this.dir, { recursive: true, force: true }); mkdirSync(join(this.dir, 'daten'), { recursive: true }); this.stick = join(this.dir, 'stick'); }
   plug(src) { symlinkSync(resolve(src), this.stick, 'junction'); }
   pull() { rmSync(this.stick, { recursive: false, force: true }); }
   async start(...extra) {
