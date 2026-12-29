@@ -65,7 +65,7 @@ Type: dirifempty; Name: "{localappdata}\{#Name}"
 [Messages]
 WelcomeLabel2=This installs [name/ver] on your computer.
 ReadyLabel1=Ready to install [name/ver]
-ReadyLabel2b=Click Install. It takes a few seconds and puts an icon on your desktop. No administrator password is needed.
+ReadyLabel2b=Click Install. It takes a few seconds and puts an icon on your desktop. No administrator password is needed.%n%nMade for the DDJ-1000. The DDJ-FLX10 is an early test, some of its functions are still missing.
 FinishedHeadingLabel=[name] is installed
 FinishedLabel=The icon is on your desktop.
 FinishedLabelNoIcons=The icon is on your desktop.
@@ -117,7 +117,7 @@ end;
 function Missing(): String;
 begin
   Result := '';
-  if not HasDriver() then Result := Result + #13#10#13#10 + 'Still missing: the audio driver (ASIO) of your DDJ-1000 or DDJ-FLX10. Without it there is no sound.';
+  if not HasDriver() then Result := Result + #13#10#13#10 + 'Still missing: the audio driver (ASIO) of your DDJ-1000 or DDJ-FLX10 (early test). Without it there is no sound.';
   if not HasChrome() then Result := Result + #13#10#13#10 + 'Still missing: Google Chrome. It shows the decks on your screens.';
   if Result <> '' then Result := Result + #13#10#13#10 + 'The start window shows you where to get it.';
 end;

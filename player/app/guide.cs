@@ -56,7 +56,7 @@ public class Guide {
     if (f.Stick == "empty" && !NoStick) return "empty";
     return Full ? "full" : "ready";
   }
-  // Only when the sound runs: with the lid closed there is no mouse and no keyboard left, so touch has to work first
+  // Only when the sound runs: with the lid closed there is no mouse and no keyboard left. Touch is looked at before that, but it is not needed
   string End(Facts f) {
     if (f.Here || f.Saved != "two" && f.Saved != "one") return "live"; bool two = f.Saved == "two";
     if (Without && f.Touch > Seen) Retap();
@@ -67,7 +67,7 @@ public class Guide {
       if (none || f.Touch == 0 && !left || two && left && f.Touch == 1) return "noTouch";
       return !two ? "tapOne" : left ? "tapRight" : "tapLeft";
     }
-    if (Without || !f.Laptop) return "live";
+    if (!f.Laptop) return "live";      // without touch the laptop may be closed as well: everything can be played from the controller
     return f.Lid ? LidOk ? "live" : "lid" : CloseOk ? "live" : "canClose";
   }
   // A finger arrived. device: which touch screen, "" if not known. at: where Windows puts it, "left", "right", "other" (not on a deck screen) or "" if not known
