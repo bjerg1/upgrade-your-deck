@@ -313,7 +313,7 @@ int main()
         }
         if (!dry && !audio && now >= next_try) {
             next_try = now + 3;
-            std::string err;
+            std::string err, why;       // why: nur fürs Protokoll
             DdjHooks h{[&](uint8_t a, uint8_t b, uint8_t c) { ctl.midi(a, b, c); }, [&](const uint8_t* m, int n) { if (dev->unlock) hs.sysex(m, n); }, [&](const uint8_t* r, int n, double t) { ctl.hid(r, n, t); }};
             float rate = 0;
             int blk = 0;
@@ -335,11 +335,11 @@ int main()
                 char name[80] = "";
                 if (asio_open(dev->audio.c_str(), dev->outs, 4, render, &rate, &blk, name, sizeof name)) err = dev->audio + " ASIO driver not found";
                 else if (rate != g_rate) { asio_close(); err = "The " + dev->name + " is not running at 44.1 kHz"; }
-                else if (asio_start()) { asio_close(); err = "Audio output is in use: another program is playing through the " + dev->name; }
+                else if (int e = asio_start()) { asio_close(); err = "The " + dev->name + " does not start the sound yet"; why = ", ASIO error " + std::to_string(e); }
                 else { audio = true; seen_t = now_s(); say(std::string("Audio through ") + name + ", " + std::to_string(blk) + " frames"); }
             }
             { std::lock_guard<std::mutex> l(pl.mx); if (!pl.lib.tracks().empty()) pl.note = err; }
-            if (!err.empty() && err != last_err) say(err);
+            if (static std::string told; err + why != told) { told = err + why; if (!err.empty()) say(told); }
             { std::lock_guard<std::mutex> l(err_m); last_err = err; }
         }
         if (pl.ddj_ok && !dry) {

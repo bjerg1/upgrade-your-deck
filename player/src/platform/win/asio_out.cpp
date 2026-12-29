@@ -228,7 +228,7 @@ extern "C" int asio_start(void)
     if (!opened) return -1;
     e = ASIOStart();
     if (e != ASE_OK) fprintf(stderr, "[asio] ASIOStart error %ld\n", (long)e);
-    return e == ASE_OK ? 0 : -1;
+    return e == ASE_OK ? 0 : (int)e;
 }
 
 extern "C" void asio_close(void)
